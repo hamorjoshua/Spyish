@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceShift, assignTeams, newGame } from '../src/sim.js';
-import { compareClinicStaffing, planClinicTransfer } from '../scripts/clinic-staffing.js';
+import { compareClinicStaffing, firstDesksDisagree, planClinicTransfer, replayClinic } from '../scripts/clinic-staffing.js';
 
 function clinicOpening() {
   let state = newGame(0);
@@ -54,4 +54,30 @@ test('paired replays preserve the opening and resolve both original cases even i
   assert.deepEqual(opening, original);
 
   assert.equal(compareClinicStaffing({ ...opening, budget: 0 }, clinic, 'Protect staffing').bought, false);
+});
+
+test('the disagreement rule buys only on opposing first desk reports with time for a reply', () => {
+  let state = newGame(0);
+  while (state.shift < 6) state = advanceShift(state);
+  const agreed = state.assessments.find(({ id }) => id === 'north-ward-6');
+  assert.deepEqual(replayClinic(state, agreed, {}, 'Buy on disagreement'), replayClinic(state, agreed, {}, 'Wait'));
+
+  while (state.shift < 67) state = advanceShift(state);
+  const clinic = state.assessments.find(({ id }) => id === 'north-ward-67');
+  const snapshot = structuredClone(state);
+  const first = advanceShift(state).assessments.find(({ id }) => id === clinic.id);
+  assert.equal(firstDesksDisagree(first, 68), true);
+  assert.equal(firstDesksDisagree(first, 69), false);
+  const oneDesk = { ...first, evidence: first.evidence.filter((e) => e.family !== 'field-1') };
+  assert.equal(firstDesksDisagree(oneDesk, 68), false);
+  const selective = replayClinic(state, clinic, {}, 'Buy on disagreement');
+  assert.equal(selective.purchaseShift, 68);
+  assert.equal(selective.clinicOutcome.caseId, clinic.id);
+  assert.equal(selective.shift, clinic.deadline);
+  assert.deepEqual(state, snapshot);
+
+  const tooLate = structuredClone(state);
+  const shortCase = tooLate.assessments.find(({ id }) => id === clinic.id);
+  shortCase.deadline = 69;
+  assert.equal(replayClinic(tooLate, shortCase, {}, 'Buy on disagreement').purchaseShift, null);
 });

@@ -1,6 +1,6 @@
 import { advanceShift, assignTeams, availableTeams, newGame, registerRequestBlock, requestClinicRegister, respond, responseOptions } from '../src/sim.js';
 
-import { compareClinicStaffing } from './clinic-staffing.js';
+import { compareClinicStaffing, replayClinic } from './clinic-staffing.js';
 
 function staffOpenCases(state) {
   for (const [district, teams] of Object.entries(state.assignments)) {
@@ -94,7 +94,27 @@ function recordResult(totals, coverage, comparison, result, baseline) {
 const missed = (outcome) => Number(outcome?.confirmed === true && outcome.choice === 'dismiss');
 const falseAlert = (outcome) => Number(outcome?.confirmed === false && outcome.choice === 'broad');
 
-function recordStaffing(totals, state, clinic, coverage) {
+function recordClinicChoice(totals, cohort, choice, run, wait) {
+  const row = recordResult(totals, cohort, choice, run, wait);
+  row.purchases = (row.purchases ?? 0) + Number(run.purchaseShift !== null);
+  row.clinicMissed = (row.clinicMissed ?? 0) + missed(run.clinicOutcome) - missed(wait.clinicOutcome);
+  row.clinicFalseAlerts = (row.clinicFalseAlerts ?? 0) + falseAlert(run.clinicOutcome) - falseAlert(wait.clinicOutcome);
+  row.donorMissed = (row.donorMissed ?? 0) + missed(run.donorOutcome) - missed(wait.donorOutcome);
+  row.donorFalseAlerts = (row.donorFalseAlerts ?? 0) + falseAlert(run.donorOutcome) - falseAlert(wait.donorOutcome);
+}
+
+function recordRegisterTiming(totals, state, clinic) {
+  const wait = replayClinic(state, clinic, {}, 'Wait');
+  const buy = replayClinic(state, clinic, {}, 'Buy now');
+  const selective = replayClinic(state, clinic, {}, 'Buy on disagreement');
+  recordClinicChoice(totals, 'All two-team openings', 'Buy now vs wait', buy, wait);
+  recordClinicChoice(totals, 'All two-team openings', 'Buy on disagreement vs wait', selective, wait);
+  if (selective.purchaseShift !== null) {
+    recordClinicChoice(totals, 'Purchased after split', 'Buy on disagreement vs wait', selective, wait);
+  }
+}
+
+function recordStaffing(totals, constrained, state, clinic, coverage) {
   const caseFirst = compareClinicStaffing(state, clinic, 'Case first');
   const protectCases = compareClinicStaffing(state, clinic, 'Protect staffing');
   for (const [rule, { baseline, bought, conditional }] of [['Case first', caseFirst], ['Protect staffing', protectCases]]) {
@@ -104,6 +124,11 @@ function recordStaffing(totals, state, clinic, coverage) {
     row.donorMissed = (row.donorMissed ?? 0) + missed(conditional.donorOutcome) - missed(baseline.donorOutcome);
     row.clinicFalseAlerts = (row.clinicFalseAlerts ?? 0) + falseAlert(conditional.clinicOutcome) - falseAlert(baseline.clinicOutcome);
     row.donorFalseAlerts = (row.donorFalseAlerts ?? 0) + falseAlert(conditional.donorOutcome) - falseAlert(baseline.donorOutcome);
+  }
+  if (protectCases.bought) {
+    const wait = replayClinic(state, clinic, protectCases.plan, 'Wait');
+    recordClinicChoice(constrained, coverage, 'Move vs wait', protectCases.baseline, wait);
+    recordClinicChoice(constrained, coverage, 'Buy now vs wait', protectCases.conditional, wait);
   }
 }
 
@@ -130,7 +155,7 @@ function compareClinicDonors(state, incident, donors, coverage, results, counts)
   counts.set(coverage, row);
 }
 
-function compareOpenings({ ferries, clinics, donorResults, donorCounts, staffing }, seed, moveClinicTeams) {
+function compareOpenings({ ferries, clinics, donorResults, donorCounts, staffing, timing, constrained }, seed, moveClinicTeams) {
   let state = newGame(0);
   if (seed !== undefined) state.seed = seed;
   if (moveClinicTeams) {
@@ -159,14 +184,18 @@ function compareOpenings({ ferries, clinics, donorResults, donorCounts, staffing
         recordResult(clinics, coverage, 'Buy vs wait', buy, wait);
         recordResult(clinics, coverage, 'Buy vs move', buy, move);
         compareClinicDonors(state, incident, donors, coverage, donorResults, donorCounts);
-        recordStaffing(staffing, state, incident, coverage);
+        recordStaffing(staffing, constrained, state, incident, coverage);
+        if (state.assignments[incident.districtId] === 2) recordRegisterTiming(timing, state, incident);
       }
     }
     state = advanceShift(state);
   }
 }
 
-const results = { ferries: new Map(), clinics: new Map(), donorResults: new Map(), donorCounts: new Map(), staffing: new Map() };
+const results = {
+  ferries: new Map(), clinics: new Map(), donorResults: new Map(), donorCounts: new Map(),
+  staffing: new Map(), timing: new Map(), constrained: new Map(),
+};
 const sweep = process.argv.includes('--sweep');
 const seeds = sweep ? Array.from({ length: 16 }, (_, i) => Math.imul(i + 1, 2654435761) >>> 0) : [undefined];
 if (!sweep) console.table(['Ignore', 'Dismiss', 'Fixed desks', 'Move desks'].flatMap(simulate));
@@ -186,3 +215,7 @@ console.table([...results.staffing.values()].map(({ clinicMissed, donorMissed, c
 console.log('Change in outcomes for the original clinic and donor cases');
 console.table([...results.staffing.values()].map(({ coverage, comparison, clinicMissed, donorMissed, clinicFalseAlerts, donorFalseAlerts }) =>
   ({ coverage, comparison, clinicMissed, donorMissed, clinicFalseAlerts, donorFalseAlerts })));
+console.log('Two-team clinic: timing a purchase against waiting');
+console.table([...results.timing.values()].map(({ donorMissed, donorFalseAlerts, ...clinic }) => clinic));
+console.log('When every transfer leaves an open case uncovered: alternatives to waiting');
+console.table([...results.constrained.values()]);
