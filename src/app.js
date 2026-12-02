@@ -1,3 +1,4 @@
+import { attentionItems, encounteredLessons, lessons, nextLesson } from './reading.js';
 import { REVIEW_SIZE, cityRemit, mandates, startingStanding } from './standing.js';
 import { BRANCHES, FORWARDS, RECALL_FORWARDS, dispatchDesks } from './routing.js';
 import { trainingRemaining, interviewCapacity, interviewSlots, requestInterview, roster, cutSource, recruitSource, RECRUIT_COST, INTRO_SHIFTS } from './sources.js';
@@ -17,12 +18,14 @@ const SAVE_KEY = 'spyish-meridian-v1';
 const TABS = [
   ['network', 'Network', 'network'],
   ['assessments', 'Assessments', 'file-search'],
+  ['attention', 'Attention', 'clock-3'],
   ['teams', 'Teams', 'users-round'],
   ['archive', 'Archive', 'archive'],
 ];
 const TITLES = {
   network: ['Meridian network', 'Follow district reports and act on the assessments that matter.'],
   assessments: ['Assessments', 'Weigh the evidence, uncertainty, and cost of each response.'],
+  attention: ['Needs attention', 'Decisions with a deadline or a new reason to act.'],
   teams: ['Field teams', 'Assign scarce teams where another report would change a decision.'],
   archive: ['Intelligence archive', 'Review reports, decisions, and their consequences as they become known.'],
 };
@@ -43,7 +46,7 @@ function heading(id, title, glyph) {
   return `<div class="panel-heading"><span class="heading-icon">${icon(glyph)}</span><h2 id="${id}">${title}</h2></div>`;
 }
 
-let tab = 'network';
+let tab = 'assessments';
 let mapView = 'map';
 let watching = false;
 let selectedDistrict = 'breakwater';
@@ -66,11 +69,12 @@ function save(now = Date.now()) {
 }
 
 function header() {
+  const due = attentionItems(state).length;
   return `<header class="site-header">
     <div class="header-inner">
       ${button('tab', 'Spyish home', `<span class="wordmark-icon">${icon('radar')}</span><span class="wordmark-copy">Spyish</span>`, 'wordmark', 'data-value="network"')}
       <nav class="main-nav" aria-label="Game views">
-        ${TABS.map(([id, title, glyph]) => button('tab', title, `${icon(glyph)}<span>${title}</span>`, `nav-button${tab === id ? ' active' : ''}`,
+        ${TABS.map(([id, title, glyph]) => button('tab', id === 'attention' && due ? title + ', ' + plural(due, 'decision') : title, `${icon(glyph)}<span>${title}${id === 'attention' && due ? ' · ' + due : ''}</span>`, `nav-button${tab === id ? ' active' : ''}`,
           `data-value="${id}" ${tab === id ? 'aria-current="page"' : ''}`)).join('')}
       </nav>
       <div class="clock">
@@ -155,9 +159,9 @@ const EVENT_ICONS = {
 
 function archiveEntries(entries) {
   return `<div class="archive-entries">
-    ${entries.map(({ type, title, detail, shift }) => `<article class="archive-entry">
+    ${entries.map(({ type, title, detail, shift, caseId, cause }) => `<article class="archive-entry">
       <span class="archive-icon ${escape(type)}">${icon(EVENT_ICONS[type] ?? 'radio')}</span>
-      <div class="archive-copy"><h3>${escape(title)}</h3>${detail ? `<p>${escape(detail)}</p>` : ''}</div>
+      <div class="archive-copy"><h3>${escape(title)}</h3>${['outcome', 'oversight'].includes(type) ? disclosure('reason-' + shift + '-' + (caseId ?? '') + title, 'Why this happened', `<p>${escape(detail)}</p>${cause ? `<p>${escape(cause)}</p>` : ''}`) : detail ? `<p>${escape(detail)}</p>` : ''}</div>
       <time>Shift ${count(shift)}</time>
     </article>`).join('')}
     ${entries.length ? '' : '<p class="empty-state">The archive fills as reports arrive and cases resolve.</p>'}
@@ -169,7 +173,7 @@ function routeArchive() {
   const guards = Object.entries(state.office?.guards ?? {}).filter(([, end]) => end >= state.shift);
   return `<section class="notice-trail"><h3>Settled notice routes</h3>
     ${guards.map(([route, end]) => `<p>Inspectors on the ${route} route through Shift ${count(end)}.</p>`).join('')}
-    ${records.length ? `<ol>${records.map(r => `<li>Shift ${count(r.issued)} · ${escape(FORECASTS[r.type]?.title ?? districtById[r.district].name)} · ${r.relay ? 'relay' : 'direct'} ${(r.hops ?? []).map(h => ' → ' + escape(REVIEWS[h.review].title) + (h.held ? ' (held)' : '')).join('')} · ${r.planted ? 'planted' : 'authentic'}${r.exposed ? ' · exposed by bureau' : r.challenged ? ' · wrongful accusation' : ''} (settled ${count(r.shift)})</li>`).join('')}</ol>` : '<p>No route verdicts filed yet.</p>'}
+    ${records.length ? `<ol>${records.map(r => `<li>Shift ${count(r.issued)} · ${escape(FORECASTS[r.type]?.title ?? districtById[r.district].name)} · ${r.relay ? 'relay' : 'direct'} ${(r.hops ?? []).map(h => ' → ' + escape(REVIEWS[h.review].title) + (h.held ? ' (held)' : '')).join('')} · ${r.planted ? 'planted' : 'authentic'}${r.exposed ? ' · exposed by bureau' : r.challenged ? ' · wrongful accusation' : ''} (settled ${count(r.shift)})${r.reason ? disclosure('route-' + r.issued + r.type, 'Why this verdict', `<p>${escape(r.reason)}</p>`) : ''}</li>`).join('')}</ol>` : '<p>No route verdicts filed yet.</p>'}
   </section>`;
 }
 
@@ -198,7 +202,7 @@ function sourceArchive() {
     ${!person.retired && ready.includes(person) && ready.length > 1 ? button('cut-source', '', 'Cut ' + escape(person.name), 'text-button', `data-value="${person.id}"`) : ''}
     ${active.length < 3 ? button('recruit-source', '', `Recruit in ${districtById[person.district].name} · ${RECRUIT_COST} budget`, 'primary-button', `data-value="${person.district}" ${state.budget < RECRUIT_COST ? 'disabled' : ''}`) : ''}
     <p>Cutting ends future interviews immediately. Recruits report on alternate shifts until they have interviewed on four settled files. A replacement needs ${RECRUIT_COST} budget and ${INTRO_SHIFTS} live shifts to join new files. Each district keeps one available source.</p>
-    ${person.cases.length ? `<h3>Recent settled interviews</h3><ol>${person.cases.map(c => `<li><strong>${escape(c.title)}</strong> · opened Shift ${c.opened}. ${c.calls.map(call => `Shift ${call.shift}: ${call.supports ? 'supported' : 'disputed'}`).join(', ')}. Shift ${c.closed}: ${c.truth ? 'event confirmed' : 'event cleared'}, ${c.planted ? 'planted' : 'genuine'} notice.</li>`).join('')}</ol>` : ''}`;
+    ${person.cases.length ? `<h3>Recent settled interviews</h3><ol>${person.cases.map(c => `<li><strong>${escape(c.title)}</strong> · opened Shift ${c.opened}. ${c.calls.map(call => `Shift ${call.shift}: ${call.supports ? 'supported' : 'disputed'}`).join(', ')}. Shift ${c.closed}: ${c.truth ? 'event confirmed' : 'event cleared'}, ${c.planted ? 'planted' : 'genuine'} notice.${c.cause ? disclosure('source-verdict-' + person.id + c.opened + c.title, 'Why this outcome', `<p>${escape(c.cause)}</p>`) : ''}</li>`).join('')}</ol>` : ''}`;
 }
 
 function standingPanel(full) {
@@ -210,7 +214,8 @@ function standingPanel(full) {
     <p>Trust ${count(state.trust)} · ${cityRemit(state) ? 'Eligible for citywide referrals' : 'District remit'} · ${escape(standing.terms)} filing rules.</p>
     <p>${mandates[standing.terms]} Next Civic Commission review in ${plural(REVIEW_SIZE - standing.docket.files, 'settled file')}.</p>
     <p>${notices.length ? `Circular Office activity in the last ${plural(notices.length, 'settled notice')}: ${plants.length} planted, ${plants.filter(n => n.exposed).length} exposed by the bureau.` : 'Circular Office activity awaits the first settled notices.'}</p>
-    ${witness ? `<p>Shift ${count(witness.shift)} · ${districtById[witness.district].name}. ${witness.disrupted ? 'An exposed courier route broke contact with local witnesses.' : 'Couriers approached local interviewees. Compare their accounts before publishing.'}</p>` : ''}
+    ${witness ? `<p>Shift ${count(witness.shift)} · ${districtById[witness.district].name}. ${witness.disrupted ? 'An exposed courier route broke contact with local witnesses.' : 'Couriers approached local interviewees. Compare their accounts before publishing.'}</p>${witness.reason ? disclosure('witness-report-' + witness.shift, 'Why this warning changed', `<p>${escape(witness.reason)}</p>`) : ''}` : ''}
+    ${full ? `<p>Current docket · ${standing.docket.helped} confirmed interventions, ${standing.docket.missed} missed disruptions, ${standing.docket.falseAlerts} false public alerts, ${standing.docket.exposed} exposures, ${standing.docket.wrongful} wrongful accusations, ${standing.docket.cuts} sources cut.</p>` : ''}
     ${full && standing.findings.length ? `<details><summary>Commission findings</summary><ol>${standing.findings.map(f => `<li>Shift ${f.shift} · ${escape(f.detail)}</li>`).join('')}</ol></details>` : ''}
     </section>`;
 }
@@ -222,9 +227,10 @@ function archivePanel(full = false) {
       ${heading('archive-title', full ? 'Intelligence archive' : 'Latest reports', 'archive')}
       ${full ? '' : button('tab', '', `Open archive ${icon('arrow-right')}`, 'text-button', 'data-value="archive"')}
     </div>
-    ${standingPanel(full)}
+    ${disclosure('bureau-standing', 'Bureau standing & Commission findings', standingPanel(full))}
     ${full ? `<section class="notice-trail source-record">${sourceArchive()}</section>` : ''}
-    ${full && !selectedSource ? routeArchive() : ''}
+    ${full && !selectedSource ? disclosure('archive-routes', 'Settled notice routes', routeArchive()) : ''}
+    ${full && !selectedSource && state.reading?.seen?.length ? disclosure('guide', 'Reading guide', state.reading.seen.filter(key => lessons[key]).map(key => `<h3>${lessons[key][0]}</h3><p>${lessons[key][1]}</p>`).join('')) : ''}
     ${full && selectedSource ? '' : archiveEntries(full ? entries : entries.slice(0, 3))}
   </section>`;
 }
@@ -301,30 +307,30 @@ function confidenceCard(assessment) {
     <div class="confidence-meter ${tint}" role="meter" aria-label="Chance if the notice is genuine" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${assessment.confidence}">
       <div style="width:${assessment.confidence}%"></div>
     </div>
-    ${assessment.interviews ? '<p>Interviews use the usual weight for this kind of case. Check the speaker’s record below.</p>' : ''}
+
   </section>`;
 }
 
-function caseEvidence(assessment) {
-  const recent = [...new Map(assessment.evidence.map(e => [e.family, e])).values()].sort((a,b) => b.shift - a.shift);
-  return `<section class="evidence-block">
-    <div class="subheading"><h3>Latest report by source</h3><span>${plural(assessment.evidence.length, 'report')}</span></div>
-    <ul class="evidence-list">
-      ${recent.map((evidence) => {
-        const repeated = assessment.evidence.some((earlier) => earlier.family === evidence.family && earlier.shift < evidence.shift);
-        const indication = repeated && !evidence.personId ? evidence.source === 'Local press digest' ? 'Repeats earlier source' : 'Same source' : evidence.ratio > 1 ? 'Supports' : evidence.ratio < 1 ? 'Contradicts' : 'Background only';
-        const odds = Math.max(evidence.ratio, 1 / evidence.ratio);
-        const person = state.directory.people[evidence.personId];
-        const reliability = odds > 1 ? ` · ${Math.round(100 * odds / (1 + odds))}% ${person ? 'typical interview accuracy' : 'source accuracy'}` : '';
-        return `<li>
-          <span class="evidence-icon">${icon(repeated ? 'layers' : 'radio')}</span>
-          <div><strong>${escape(evidence.source)}</strong><p>${escape(evidence.detail)}</p>${person ? button('source', 'Open ' + person.name + ' record', sourceRecord(person, assessment.review ?? assessment.type), 'text-button', `data-value="${person.id}"`) : ''}</div>
-          <time>Shift ${count(evidence.shift)}<br><small class="evidence-status">${indication}${reliability}</small></time>
-        </li>`;
-      }).join('')}
-    </ul>
-    ${!assessment.evidence.length ? '<p class="empty-state">The bureau is waiting for an initial report.</p>' : ''}
-  </section>`;
+function disclosure(key, label, body) {
+  return `<details class="file-fold" data-fold="${escape(key)}"><summary>${escape(label)}</summary>${body}</details>`;
+}
+
+function caseEvidence(file) {
+  const latest = [...new Map(file.evidence.map(e => [e.family, e])).values()].sort((a,b) => b.shift - a.shift);
+  const weighted = latest.filter(e => e.ratio !== 1);
+  const context = file.evidence.filter(e => e.ratio === 1);
+  const superseded = file.evidence.filter(e => e.ratio !== 1 && !latest.includes(e));
+  const rows = (items, historical = false) => items.map(e => {
+    const repeated = file.evidence.some(old => old.family === e.family && old.shift < e.shift);
+    const weight = historical ? 'Superseded · adds no further evidence' : e.ratio === 1 ? 'Adds no evidence' : e.ratio > 1 ? 'Supports the event' : 'Disputes the event';
+    const odds = Math.max(e.ratio, 1 / e.ratio);
+    return `<li><strong>${e.personId ? button('source', 'Read record for ' + e.source, escape(e.source), 'text-button', `data-value="${escape(e.personId)}"`) : escape(e.source)}</strong> · Shift ${e.shift}<p>${escape(e.detail)}</p>
+      <small>${weight}${e.ratio !== 1 ? ' · ' + Math.round(100 * odds / (1 + odds)) + '% ' + (e.personId ? 'typical interview accuracy' : 'source accuracy') : ''}${!historical && repeated && e.ratio !== 1 ? ' · replaces the earlier report from this source' : ''}</small></li>`;
+  }).join('');
+  return `<section class="evidence-block"><h3>Independent evidence</h3>
+    ${weighted.length ? `<ul class="report-list">${rows(weighted)}</ul>` : '<p>No independent report yet. The estimate starts from the service record.</p>'}
+    ${superseded.length ? disclosure('earlier-' + file.id, 'Earlier reports · superseded', `<ul class="report-list">${rows(superseded, true)}</ul>`) : ''}
+    ${context.length ? disclosure('background-' + file.id, 'Copies & background · add no evidence', `<ul class="report-list">${rows(context)}</ul>`) : ''}</section>`;
 }
 
 function linkedEvidence(assessment) {
@@ -380,7 +386,7 @@ function provenancePanel(file) {
     `data-value="${escape(file.id)}" data-option="${action}" ${enabled ? '' : 'disabled'}`);
   const trail = origin.trail.map(step => `<li>${districtById[step.district].name} · ${escape(step.action)} · Shift ${count(step.shift)}</li>`).join('');
   return `<section class="notice-trail"><h3>Notice trail</h3><ol>${trail}</ol>
-    ${button('tab', 'Read settled notice routes', 'Read settled routes', 'text-button', 'data-value="archive"')}
+    ${button('routes', 'Read settled notice routes', 'Read settled routes', 'text-button')}
     ${origin.check ? `<p><strong>${origin.check.missing ? 'No matching register entry' : 'Register entry matches'}</strong> · ${escape(origin.check.reader)}, Shift ${origin.check.shift}. Late entries and copying errors make one check in ten misleading.</p>` : ''}
     ${origin.challenged ? `<p>Forgery challenge filed. Further copies are held. Verdict on Shift ${origin.deadline}.</p>`
       : origin.check?.missing && options.challenge ? `<p>Filing holds unopened copies until the verdict. Exposing a plant earns 6 trust and puts inspectors on this route for 12 shifts. Accusing an honest desk costs 8.</p>${control('challenge', 'File forgery challenge', true)}`
@@ -396,21 +402,23 @@ function assessmentPanel(assessment) {
   const district = assessment ? districtById[assessment.districtId] : undefined;
   return `<section class="panel assessment-panel" aria-labelledby="assessment-panel-title">
     <div class="panel-header">
-      ${heading('assessment-panel-title', 'Active assessment', 'file-search')}
+      ${heading('assessment-panel-title', options.length || !assessment ? 'Active assessment' : 'Response filed', 'file-search')}
       ${assessment ? `<span class="chip ${assessment.deadline - state.shift <= 1 ? 'urgent' : 'warn'}">${icon('clock-3')} ${remainingTime(assessment)}</span>`
         : '<span class="chip steady">No active cases</span>'}
     </div>
     ${assessment ? `<div class="assessment-body">
       <div class="assessment-meta">${icon('map-pin')} ${district.name}</div>
       <h3 class="assessment-title">${escape(assessment.title)}</h3>
-      <p class="assessment-summary">${escape(assessment.summary)} ${escape((assessment.review ? REVIEWS[assessment.review] : FORECASTS[assessment.type]).method)}</p>
+      <p class="assessment-summary">${escape((assessment.review ? REVIEWS[assessment.review] : FORECASTS[assessment.type]).claim)}</p>
       ${confidenceCard(assessment)}
-      ${linkedEvidence(assessment)}
-      ${provenancePanel(assessment)}
       ${caseEvidence(assessment)}
+      <div data-lesson></div>
+      ${disclosure('origin-' + assessment.id, provenanceOptions(state, assessment).challenge ? 'Notice origin, register & chain · missing entry' : 'Notice origin, register & chain', provenancePanel(assessment) + linkedEvidence(assessment))}
+      ${disclosure('witness-' + assessment.id, 'Witness records & interviews', witnessDetails(assessment, district, options.length))}
+      ${disclosure('terms-' + assessment.id, 'Commission terms', standingPanel(true))}
       ${options.length ? `
-      ${assessment.deadline > state.shift + 1 ? verificationRow(district) + interviewPicker(assessment) : '<p>The next field reports arrive at the verdict. Decide using the evidence on file.</p>'}
-      <section class="response-block"><div class="subheading"><h3>Response</h3></div>
+      <section class="response-block"><div class="subheading"><h3>Response</h3><span>${count(state.budget)} budget available</span></div>
+        <p class="response-note">${escape(assessment.summary.slice((assessment.review ? REVIEWS[assessment.review] : FORECASTS[assessment.type]).claim.length).trim())}</p>
         <p class="response-note">Leave the assessment open to gather evidence until Shift ${assessment.deadline}. If reports make a strong case, local desks can arrange a limited backup.</p>
         <div class="response-list">${options.map((option, index) => {
           const disabled = option.disabled || option.cost > state.budget;
@@ -425,6 +433,13 @@ function assessmentPanel(assessment) {
     </div>` : `<div class="assessment-empty"><span class="heading-icon">${icon('check')}</span><h3>No decisions pending</h3><p>District reports will appear as the network runs.</p>
       ${button('advance', '', `Advance one shift ${icon('arrow-right')}`, 'text-button')}</div>`}
   </section>`;
+}
+
+function witnessDetails(file, district, open) {
+  const people = Object.keys(file.interviews ?? {}).map(id => state.directory.people[id]).filter(Boolean);
+  const records = people.map(p => button('source', '', escape(p.name) + ' · ' + sourceRecord(p, file.review ?? file.type), 'text-button', `data-value="${escape(p.id)}"`)).join('');
+  const def = file.review ? REVIEWS[file.review] : FORECASTS[file.type];
+  return `<p>${escape(def.method)}</p>${records}${open && file.deadline > state.shift + 1 ? verificationRow(district) + interviewPicker(file) : '<p>Interviews have closed for this decision.</p>'}`;
 }
 
 function interviewPicker(file) {
@@ -567,7 +582,12 @@ function dossiers() {
   const cases = openCases();
   return `<div class="dossier-grid">
     <section class="panel dossier-panel" aria-labelledby="docket-title">
-      <div class="panel-header">${heading('docket-title', 'Assessment queue', 'clipboard-list')}</div>
+      <div class="panel-header desktop-docket">${heading('docket-title', 'Assessment queue', 'clipboard-list')}</div>
+      <label class="phone-docket">Case file
+        <select id="file-picker" aria-label="Choose a case file">
+          ${[...cases, ...state.pending.map(p => p.assessment)].map(f => `<option value="${escape(f.id)}" ${current?.id === f.id ? 'selected' : ''}>${escape(f.title)} · ${cases.includes(f) ? remainingTime(f) : 'filed'} · ${confidenceLabel(f.confidence)}% if genuine</option>`).join('')}
+        </select>
+      </label>
       <div class="dossier-list">${cases.length ? cases.map((assessment) => {
         const district = districtById[assessment.districtId];
         const selected = current?.id === assessment.id;
@@ -601,7 +621,7 @@ function teamsView() {
     <section class="panel teams-panel" aria-labelledby="team-overview-title">
       <div class="panel-header">${heading('team-overview-title', 'Team capacity', 'users-round')}</div>
       <div class="teams-body">
-        <dl class="teams-stats"><div><dt>Total teams</dt><dd>${count(state.teams)}</dd></div><div><dt>Assigned</dt><dd>${count(state.teams - free)}</dd></div><div><dt>Available</dt><dd>${count(free)}</dd></div></dl>
+        <p>Available budget · ${count(state.budget)}</p><dl class="teams-stats"><div><dt>Total teams</dt><dd>${count(state.teams)}</dd></div><div><dt>Assigned</dt><dd>${count(state.teams - free)}</dd></div><div><dt>Available</dt><dd>${count(free)}</dd></div></dl>
         <p>Districts report on their own. Assigned teams can corroborate those reports and change confidence before a deadline.</p>
         ${Object.entries(CONTACTS).map(([id, c]) => `<h3>${c.name}</h3><p>Covers new notices for ${c.scope} over the next ${CONTACT_SHIFTS} live shifts. ${plural(state.assignments[c.district], 'field team')} currently assigned in ${districtById[c.district].name}. The contact files an independent check even when the district has no team.</p>
           ${coverageThrough(state, id) > state.shift ? `<p>On duty through Shift ${count(coverageThrough(state, id))}</p>` : button('contact', '', `Book ${CONTACT_SHIFTS} shifts · ${CONTACT_COST} budget`, 'primary-button', `data-value="${id}" ${state.budget < CONTACT_COST ? 'disabled' : ''}`)}`).join('')}
@@ -625,17 +645,26 @@ function page() {
   if (tab === 'assessments') return dossiers();
   if (tab === 'teams') return teamsView();
   if (tab === 'archive') return archivePanel(true);
+  if (tab === 'attention') return attentionPanel();
   return `<div class="network-grid${watching ? ' watch-grid' : ''}">
     ${boardPanel()}
     ${watching ? watchPanel() : assessmentPanel(activeCase())}
   </div>${archivePanel()}`;
 }
 
+function attentionPanel() {
+  const items = attentionItems(state);
+  if (!items.length) return '<p class="empty-state">No decisions need attention this shift.</p>';
+  return `<section class="panel attention" aria-label="Decisions needing attention">${items.map(item =>
+    button('attention', '', `<strong>${escape(item.title)}</strong><span>${escape(item.reason)}</span>`, 'attention-row',
+      `data-option="${item.action}" data-value="${escape(item.value ?? '')}"`)).join('')}</section>`;
+}
+
 function waitingLeadPanel() {
   return state.leads.map(({notice}) => {
     const block = reliefClerkBlock(state, notice.id);
     const closed = notice.deadline < state.shift + 2;
-    return `<section class="panel" aria-label="Waiting lead"><div class="teams-body">
+    return `<section class="panel" id="${escape(notice.id)}" aria-label="Waiting lead"><div class="teams-body">
       <strong>${escape(REVIEWS[notice.review].title)} · ${closed ? 'intake closed' : 'waiting'}</strong>
       <p>${escape(routeLabel(notice))}. Decision due Shift ${count(notice.deadline)}. ${notice.held ? 'The forgery challenge holds this copy until the verdict.' : closed ? 'The interview window has closed. The finding will be filed at the shared deadline.' : 'The desk takes the notice when free.'} An unexamined disruption costs ${isCityCase(notice.type) ? '36 budget and 10 trust' : '18 budget and 5 trust'}.</p>
       ${(state.shift > notice.shift || state.standing?.terms === 'independent') && !notice.held && !closed ? button('relief-clerk', '', `Hire relief clerk · ${RELIEF_CLERK_COST} budget`, 'primary-button', `data-value="${escape(notice.id)}" ${block ? 'disabled' : ''}`) : ''}
@@ -645,6 +674,10 @@ function waitingLeadPanel() {
 }
 
 function render() {
+  const expanded = [...app.querySelectorAll('details[data-fold][open]')].map(el => el.dataset.fold);
+  const reading = state.reading ??= {};
+  reading.encountered = [...new Set([...(reading.encountered ?? []), ...encounteredLessons(state)])];
+  const focusedSummary = document.activeElement?.closest('summary')?.parentElement.dataset.fold;
   const focused = document.activeElement?.closest('button[data-action]');
   const focusKey = focused && [focused.dataset.action, focused.dataset.value, focused.dataset.delta, focused.dataset.option].join('|');
   const [title, subtitle] = TITLES[tab];
@@ -659,17 +692,44 @@ function render() {
         </div>
       </div>
       ${returnNotice()}
-      ${awayWork()}
-      ${waitingLeadPanel()}
-      ${metrics()}
+      ${tab === 'teams' || tab === 'archive' || watching ? '<div data-lesson></div>' : ''}
       ${page()}
+      ${tab === 'assessments' ? waitingLeadPanel() : ''}
+      ${tab === 'network' || tab === 'teams' ? disclosure('resources', 'Bureau resources & away work', metrics() + awayWork()) : ''}
     </main>`;
+  for (const el of app.querySelectorAll('details[data-fold]')) {
+    if (expanded.includes(el.dataset.fold)) el.open = true;
+    if (focusedSummary === el.dataset.fold) el.firstElementChild.focus({ preventScroll: true });
+  }
+  refreshLesson();
   if (focusKey) {
     [...app.querySelectorAll('button[data-action]')].find(({ dataset }) =>
       [dataset.action, dataset.value, dataset.delta, dataset.option].join('|') === focusKey)?.focus({ preventScroll: true });
   }
   updateClock();
 }
+
+let displayedLesson;
+let lessonShift;
+function refreshLesson() {
+  const slot = app.querySelector('[data-lesson]');
+  if (!slot) return;
+  const file = slot.closest('.assessment-panel') ? activeCase() : undefined;
+  const expanded = file && [...app.querySelectorAll('.assessment-body > details[open]')].at(-1)?.dataset.fold;
+  const section = expanded?.split('-')[0];
+  const canChoose = !!file && interviewCapacity(state, file.districtId) > 0 && interviewSlots(state, file, state.shift + 1).length > interviewCapacity(state, file.districtId);
+  const key = nextLesson(state, { tab, file, section, canChoose });
+  if (key && (lessonShift !== state.shift || !displayedLesson || displayedLesson === key)) {
+    displayedLesson = key;
+    lessonShift = state.shift;
+    const [title, body] = lessons[key];
+    slot.innerHTML = `<aside class="lesson"><strong>${title}</strong><p>${body}</p>${button('tip-dismiss', '', 'Got it', 'text-button', `data-value="${key}"`)}</aside>`;
+  } else slot.replaceChildren();
+}
+
+app.addEventListener('toggle', e => {
+  if (e.target.matches('.assessment-body > details')) refreshLesson();
+}, true);
 
 function chooseCase(id) {
   const assessment = openCases().find((item) => item.id === id) ?? state.pending.find(p => p.assessment.id === id)?.assessment;
@@ -679,6 +739,12 @@ function chooseCase(id) {
 }
 
 app.addEventListener('change', event => {
+  if (event.target.id === 'file-picker') {
+    chooseCase(event.target.value);
+    render();
+    document.querySelector('#file-picker')?.focus({ preventScroll: true });
+    return;
+  }
   if (event.target.id !== 'source-filter') return;
   selectedSource = event.target.value;
   render();
@@ -692,6 +758,18 @@ app.addEventListener('click', (event) => {
   const { action, value, option, delta } = target.dataset;
   let message = '';
   switch (action) {
+    case 'tip-dismiss': {
+      const reading = state.reading ??= {};
+      reading.seen = [...new Set([...(reading.seen ?? []), value])];
+      reading.dismissedAt = state.shift;
+      break;
+    }
+    case 'routes': selectedSource = undefined; view('archive'); break;
+    case 'attention':
+      view(option === 'terms' ? 'archive' : 'assessments');
+      if (option === 'terms') (state.reading ??= {}).reviewRead = state.standing.reviews;
+      else if (value && option !== 'queue') chooseCase(value);
+      break;
     case 'source':
       selectedSource = value;
       view('archive');
@@ -787,6 +865,15 @@ app.addEventListener('click', (event) => {
   }
   save();
   render();
+  if (['attention', 'case', 'trace', 'routes'].includes(action)) {
+    const fold = action === 'routes' ? 'archive-routes' : option === 'terms' ? 'bureau-standing' : ['register', 'witness'].includes(option) ? (option === 'register' ? 'origin-' : 'witness-') + value : null;
+    const el = fold ? [...app.querySelectorAll('[data-fold]')].find(d => d.dataset.fold === fold)
+      : option === 'queue' ? document.getElementById(value) : option === 'docket' ? app.querySelector('.dossier-panel') : app.querySelector('.assessment-panel');
+    if (el) {
+      if (fold) el.open = true;
+      el.scrollIntoView({ block: 'start' });
+    }
+  }
   if (message && announcement) announcement.textContent = message;
 });
 
@@ -795,6 +882,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
   if (saved?.version === state.version && saved.assignments && Array.isArray(saved.assessments) && Number.isFinite(saved.savedAt)) {
     state = migrateTimeSettings(saved);
+    tab = 'network';
     if (!offscreen) completeAwayWork(Date.now());
   }
 } catch {

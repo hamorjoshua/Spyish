@@ -389,3 +389,33 @@ h1 { font: 700 clamp(2.45rem, 4.7vw, 3.45rem)/1.015 var(--display); letter-spaci
 
 .source-record select { max-width: 100%; font: inherit; padding: .4rem; }
 .source-record li { margin-block: .4rem; }
+
+.file-fold { margin-block: .35rem; border-block-start: 1px solid var(--line); }
+.file-fold > summary { padding: .75rem .25rem; color: #bce6e6; cursor: pointer; font-weight: 700; }
+.file-fold[open] > summary { color: #fff; }
+.file-fold > p, .evidence-block > p, .report-list p { margin-block: .3rem; line-height: 1.5; }
+.report-list { list-style: none; padding: 0; margin: 0; }
+.report-list li { padding-block: .65rem; border-block-end: 1px solid var(--line); }
+.report-list small { color: #b8cbd6; }
+.lesson, .attention { padding: .75rem 1rem; background: var(--panel); }
+.lesson { border-inline-start: 3px solid #78c8cb; }
+.lesson p { margin-block: .35rem; }
+.attention { margin-block-end: .75rem; }
+.attention h2 { font: 700 1.1rem var(--display); }
+.attention-row { display: grid; gap: .2rem; width: 100%; text-align: left; padding: .6rem 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; }
+.attention-row span { color: #b9ccd7; }
+.assessment-panel, .file-fold, [aria-label="Waiting lead"] { scroll-margin-top: 6rem; }
+[data-lesson]:empty, .response-note:empty { display: none; }
+@media (max-width: 700px) {
+  .dossier-grid { display: flex; flex-direction: column; }
+  .dossier-grid > * { width: 100%; }
+  .report-list, .assessment-summary, .file-fold { font-size: .91rem; }
+  .file-fold > summary, .attention-row { min-height: 44px; }
+  .report-list small { font-size: .8rem; }
+}
+.phone-docket { display: none; }
+@media (max-width: 700px) {
+  .phone-docket { display: grid; gap: .3rem; padding: .5rem .75rem; color: #b9ccd7; }
+  .phone-docket select { min-width: 0; width: 100%; min-height: 44px; background: var(--deep); color: inherit; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
+  .dossier-panel > .desktop-docket, .dossier-panel > .dossier-list { display: none; }
+}
