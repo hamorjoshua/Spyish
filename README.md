@@ -48,4 +48,21 @@ Run `npm run balance:sweep` for 16 different incident sequences from the regular
 | Cargo quay | 181 | 96 | 93 | 88 |
 | Ferry terminal | 163 | 19 | 37 | 126 |
 
-**Decision.** Keep the two rosters. A team added value much more often when the officer was away. The next incident experiment should give a second district a distinct verification decision and measure the share of cases where redeploying a team improves the outcome. Use the same seeds and compare budget and trust through each deadline.
+**Decision.** Keep the two rosters. A team added value much more often when the officer was away. The North Ward experiment below uses the same seeds to test a second way to verify a report.
+
+## North Ward clinic experiment
+
+When a new clinic relocation assessment opens, the municipal booking register offers a second way to check the claim. Pay 12 budget to see which venue the city has booked. No field team is required. The booking can be out of date. A single reply arrives the next live shift, so there must be time to act before the deadline. The fee is charged when you request the record. Responding before it arrives closes the case without a refund. A pending request survives saving and time away. Clinic cases already open in older saves finish under their original terms.
+
+Run `npm run balance:sweep` for the matched 16-seed comparison, or `npm run balance` for the default opening. The sweep replays 344 clinic openings with deadlines through shift 200 under each of two starting deployments. In one, North Ward keeps both starting teams. In the other, those teams cover Breakwater and Twinbridge. We replay each opening three ways. The first keeps current assignments, the second moves one team to the clinic (prefer a staffed open case), and the third buys the record. Each issues a broad advisory when visible confidence reaches 74% and funds permit. Other cases resolve unattended. Each fork ends at the clinic deadline, so the totals include effects on other districts through that shift. Replays are independent comparisons, and the deltas are sums across cases.
+
+| Teams already at clinic | Choice compared with waiting | Better / worse / tied | Total budget change | Total trust change |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Move one team | 190 / 41 / 113 | +5,068 | +1,936 |
+| 0 | Buy the record | 169 / 175 / 0 | +2,508 | +2,120 |
+| 2 | Move a third team | 21 / 19 / 304 | +14 | +17 |
+| 2 | Buy the record | 14 / 330 / 0 | −4,284 | −92 |
+
+**Decision.** Keep the register optional at 12 budget. Moving a team improved on waiting in 55% of unstaffed cases and 6% of staffed cases. With no clinic team, the register earned 184 more total trust than redeployment while spending 2,560 more budget. It beat redeployment outright in 51 of 344 cases. Buying it whenever two teams were already checking the clinic left the network worse off than waiting in 330 cases.
+
+**Next experiment.** Test a rule the player could use at the moment of purchase. Buy the register only when moving a desk would leave another open case with no team. Compare that rule with always moving a team on the same openings, and track both districts through their deadlines.

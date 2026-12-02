@@ -3,9 +3,9 @@ import '@fontsource-variable/space-grotesk';
 import './style.css';
 import { icon } from './icons.js';
 import {
-  ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, DISTRICTS, HQ, LIVE_SPEEDS, SHIFT_MS, advanceShift,
-  assignTeams, availableTeams, catchUp, migrateTimeSettings, newGame, recruitTeam,
-  recruitmentCost, respond, responseOptions,
+  ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, CLINIC_REGISTER_COST, DISTRICTS, HQ, LIVE_SPEEDS, SHIFT_MS, advanceShift,
+  assignTeams, availableTeams, catchUp, clinicRegisterFinding, migrateTimeSettings, newGame, recruitTeam,
+  recruitmentCost, registerRequestBlock, requestClinicRegister, respond, responseOptions,
 } from './sim.js';
 
 const SAVE_KEY = 'spyish-meridian-v1';
@@ -272,6 +272,7 @@ function assessmentPanel(assessment) {
       ${confidenceCard(assessment)}
       ${caseEvidence(assessment)}
       ${verificationRow(district)}
+      ${clinicRegisterRow(assessment)}
       <section class="response-block"><div class="subheading"><h3>Response</h3></div>
         <p class="response-note">Leave the assessment open to gather evidence until Shift ${assessment.deadline}. If reports make a strong case, local desks can arrange a limited backup.</p>
         <div class="response-list">${options.map((option, index) => {
@@ -287,6 +288,25 @@ function assessmentPanel(assessment) {
     </div>` : `<div class="assessment-empty"><span class="heading-icon">${icon('check')}</span><h3>No decisions pending</h3><p>District reports will appear as the network runs.</p>
       ${button('advance', '', `Advance one shift ${icon('arrow-right')}`, 'text-button')}</div>`}
   </section>`;
+}
+
+function clinicRegisterRow(assessment) {
+  const register = assessment.register;
+  if (!register) return '';
+  let detail;
+  let action = '';
+  if (register.status === 'filed') {
+    detail = `Filed on Shift ${count(register.due)}. ${clinicRegisterFinding(register.score)}`;
+  } else if (register.status === 'requested') {
+    detail = `Requested. Keep the assessment open for the reply on Shift ${count(register.due)}.`;
+  } else {
+    const reason = registerRequestBlock(state, assessment);
+    detail = reason || `Check the clinic’s venue booking without moving a team. Keep the case open for the reply on Shift ${count(state.shift + 1)}. Bookings can be out of date.`;
+    action = button('clinic-register', '', `Request · ${CLINIC_REGISTER_COST} budget`, 'text-button verification-action',
+      `data-value="${escape(assessment.id)}" aria-describedby="clinic-register-detail" ${reason ? 'disabled' : ''}`);
+  }
+  return `<div class="verification-row"><span class="heading-icon">${icon('file-search')}</span>
+    <div class="verification-copy"><strong>Municipal booking register</strong><small id="clinic-register-detail">${escape(detail)}</small></div>${action}</div>`;
 }
 
 function verificationRow(district) {
@@ -519,6 +539,12 @@ app.addEventListener('click', (event) => {
         selectedCase = undefined;
         message = 'Response recorded. Its outcome will be logged when the assessment closes.';
       }
+      state = next;
+      break;
+    }
+    case 'clinic-register': {
+      const next = requestClinicRegister(state, value);
+      if (next !== state) message = `Booking record requested for Shift ${count(state.shift + 1)}.`;
       state = next;
       break;
     }

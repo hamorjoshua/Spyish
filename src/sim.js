@@ -2,6 +2,7 @@ export const SHIFT_MS = 18_000;
 export const AWAY_WORK_MS = 5 * 60 * 1000;
 export const OFFLINE_LIMIT = 8 * 60 * 60 * 1000;
 export const ARCHIVE_BRIEF_LIMIT = 8;
+export const CLINIC_REGISTER_COST = 12;
 export const LIVE_SPEEDS = [1, 4, 10];
 
 export const HQ = { x: 47, y: 34 };
@@ -109,6 +110,7 @@ function evidence(state, assessment, family, source, detail, score) {
   if (assessment.evidence.length > EVIDENCE_LIMIT) assessment.evidence.shift();
 
   const independent = new Map(assessment.evidence.map((item) => [item.family, item.score]));
+  if (assessment.register?.status === 'filed') independent.set('clinic-register', assessment.register.score);
   const sum = [...independent.values()].reduce((total, weight) => total + weight, 0);
   assessment.confidence = clamp(assessment.prior + sum, 6, 96);
   packet(state, assessment.districtId, source, detail, entry.id);
@@ -129,6 +131,7 @@ function openAssessment(state, districtId, truth, deadline) {
       ? ` The harbor watch is at the terminal. Its independent check is due on Shift ${state.shift + 1}.`
       : ' The watch is covering the cargo quay. Only an assigned field team can check the ferry. A standby launch is cheaper to reserve on the opening shift.';
   }
+  if (districtId === 'north-ward') assessment.register = { status: 'available' };
   state.assessments.push(assessment);
   evidence(state, assessment, 'bulletin', 'Circulating notice', incident.claim, 13);
   evidence(state, assessment, 'desk', 'District schedule', 'The current public schedule shows no confirmed change.', -7);
@@ -153,12 +156,44 @@ export function newGame(now = Date.now()) {
   return state;
 }
 
+export function registerRequestBlock(state, assessment) {
+  if (assessment?.register?.status !== 'available') return 'Unavailable';
+  if (state.shift + 1 >= assessment.deadline) return 'The reply would arrive too late to act.';
+  if (state.budget < CLINIC_REGISTER_COST) return `Requires ${CLINIC_REGISTER_COST} budget.`;
+  return '';
+}
+
+export function requestClinicRegister(previous, caseId) {
+  const assessment = previous.assessments.find(({ id }) => id === caseId);
+  if (registerRequestBlock(previous, assessment)) return previous;
+  const state = structuredClone(previous);
+  const due = state.shift + 1;
+  state.assessments.find(({ id }) => id === caseId).register = { status: 'requested', due };
+  state.budget -= CLINIC_REGISTER_COST;
+  log(state, 'response', 'Clinic booking record requested',
+    `Spent ${CLINIC_REGISTER_COST} budget. The records desk will reply on Shift ${due} if the assessment is still open.`, assessment.districtId);
+  return state;
+}
+
+export function clinicRegisterFinding(score) {
+  return score > 0 ? 'The municipal register lists a temporary venue for today’s clinic.'
+    : 'The municipal register lists the clinic at its usual address.';
+}
+
 function takeFieldReports(state) {
   let briefAvailable = state.archiveBriefs > 0;
   for (const assessment of state.assessments) {
     const { districtId, truth } = assessment;
     const teams = state.assignments[districtId];
     const incident = INCIDENTS[districtId];
+
+    if (assessment.register?.status === 'requested' && state.shift >= assessment.register.due) {
+      const accurate = fieldNoise(assessment.id + '-register', assessment.opened, 0) >= 0.10;
+      const supportsRelocation = accurate ? truth : !truth;
+      const score = supportsRelocation ? 32 : -32;
+      assessment.register = { ...assessment.register, status: 'filed', score };
+      evidence(state, assessment, 'clinic-register', 'Municipal booking register', clinicRegisterFinding(score), score);
+    }
 
     if (assessment.watch === 'ferry' && state.shift === assessment.opened + 1) {
       const accurate = fieldNoise(assessment.id + '-watch', state.shift, 0) >= 0.15;
