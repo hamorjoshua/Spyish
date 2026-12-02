@@ -3,7 +3,7 @@ import '@fontsource-variable/space-grotesk';
 import './style.css';
 import { icon } from './icons.js';
 import {
-  ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, CLINIC_REGISTER_COST, DISTRICTS, HQ, LIVE_SPEEDS, SHIFT_MS, advanceShift,
+  CONTACT_COST, retainClinicContact, ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, CLINIC_REGISTER_COST, DISTRICTS, HQ, LIVE_SPEEDS, SHIFT_MS, advanceShift,
   assignTeams, availableTeams, catchUp, clinicRegisterFinding, migrateTimeSettings, newGame, recruitTeam,
   recruitmentCost, registerRequestBlock, requestClinicRegister, respond, responseOptions,
 } from './sim.js';
@@ -244,7 +244,7 @@ function caseEvidence(assessment) {
     <ul class="evidence-list">
       ${recent.map((evidence) => {
         const repeated = assessment.evidence.some((earlier) => earlier.family === evidence.family && earlier.shift < evidence.shift);
-        const indication = repeated ? evidence.source === 'Local press digest' ? 'Repeats earlier source' : 'Same source' : evidence.score > 0 ? 'Supports' : 'Contradicts';
+        const indication = repeated ? evidence.source === 'Local press digest' ? 'Repeats earlier source' : 'Same source' : evidence.score > 0 ? 'Supports' : evidence.score < 0 ? 'Contradicts' : 'Background only';
         return `<li>
           <span class="evidence-icon">${icon(repeated ? 'layers' : 'radio')}</span>
           <div><strong>${escape(evidence.source)}</strong><p>${escape(evidence.detail)}</p></div>
@@ -270,6 +270,8 @@ function assessmentPanel(assessment) {
       <h3 class="assessment-title">${escape(assessment.title)}</h3>
       <p class="assessment-summary">${escape(assessment.summary)}</p>
       ${confidenceCard(assessment)}
+      ${assessment.transport ? `<details><summary>Trace harbor circular · Shift ${count(assessment.notice.shift)}</summary><p>Breakwater ferry suspension · ${escape(assessment.notice.caseId)}. The harbor office reported a possible suspension of the late ferry. Forwarded copies add no evidence about the patients.</p></details>` : ''}
+      ${assessment.dispatcherReport ? `<p><strong>Clinic ride ledger</strong> · ${escape(assessment.dispatcherReport.detail)}</p>` : ''}
       ${caseEvidence(assessment)}
       ${verificationRow(district)}
       ${clinicRegisterRow(assessment)}
@@ -446,6 +448,8 @@ function teamsView() {
       <div class="teams-body">
         <dl class="teams-stats"><div><dt>Total teams</dt><dd>${count(state.teams)}</dd></div><div><dt>Assigned</dt><dd>${count(state.teams - free)}</dd></div><div><dt>Available</dt><dd>${count(free)}</dd></div></dl>
         <p>Districts report on their own. Assigned teams can corroborate those reports and change confidence before a deadline.</p>
+        <h3>North Ward clinic contact</h3><p>The ride dispatcher checks the trip ledger once per transport review, even without a field team.</p>
+        ${state.clinicContact ? '<p>Ride dispatcher retained</p>' : button('contact', '', `Retain dispatcher · ${CONTACT_COST} budget`, 'primary-button', state.budget < CONTACT_COST ? 'disabled' : '')}
         ${cost === null ? '<p>All seven team positions are filled.</p>' : `<div class="recruit-team">
           ${button('recruit', '', `${icon('plus')} Recruit a team for ${count(cost)}`, 'primary-button', cost > state.budget ? 'disabled' : '')}
           ${cost > state.budget ? `<small>${count(cost - state.budget)} more budget needed</small>` : '<small>Your new team starts unassigned.</small>'}
@@ -488,6 +492,7 @@ function render() {
       </div>
       ${returnNotice()}
       ${awayWork()}
+      ${state.transportLeads?.length ? `<section class="panel" aria-label="Waiting leads"><div class="teams-body"><strong>Clinic transport lead waiting</strong><p>Breakwater harbor circular · Shift ${count(state.transportLeads[0].notice.shift)}. North Ward reviews the trip after the ferry case closes and the district is available.${state.transportLeads.length > 1 ? ` ${count(state.transportLeads.length)} leads queued.` : ''}</p></div></section>` : ''}
       ${metrics()}
       ${page()}
     </main>`;
@@ -542,6 +547,7 @@ app.addEventListener('click', (event) => {
       state = next;
       break;
     }
+    case 'contact': state = retainClinicContact(state); break;
     case 'clinic-register': {
       const next = requestClinicRegister(state, value);
       if (next !== state) message = `Booking record requested for Shift ${count(state.shift + 1)}.`;

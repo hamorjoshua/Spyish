@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, OFFLINE_LIMIT, DISTRICTS, newGame, advanceShift,
   assignTeams, availableTeams, responseOptions, respond, catchUp, recruitTeam, recruitmentCost,
-  CLINIC_REGISTER_COST, requestClinicRegister,
+  CLINIC_REGISTER_COST, requestClinicRegister, CONTACT_COST, retainClinicContact,
 } from '../src/sim.js';
 
 const firstCase = 'breakwater-1';
@@ -205,12 +205,12 @@ test('terminal watch files one independent report before the ferry deadline with
 });
 
 test('a clinic booking record costs budget once and arrives on the next live shift without a team', () => {
-  const clinicId = 'north-ward-6';
-  let opening = until(newGame(0), 6);
+  const clinicId = 'north-ward-41';
+  let opening = until(newGame(0), 41);
   opening = moveTeam(moveTeam(opening, 'north-ward', 'breakwater'), 'north-ward', 'twinbridge');
   const requested = requestClinicRegister(opening, clinicId);
   assert.equal(requested.budget, opening.budget - CLINIC_REGISTER_COST);
-  assert.deepEqual(assessment(requested, clinicId).register, { status: 'requested', due: 7 });
+  assert.deepEqual(assessment(requested, clinicId).register, { status: 'requested', due: 42 });
   assert.equal(requestClinicRegister(requested, clinicId), requested);
   const restored = catchUp(JSON.parse(JSON.stringify(requested)), AWAY_WORK_MS).state;
   assert.deepEqual(assessment(restored, clinicId).register, assessment(requested, clinicId).register);
@@ -218,7 +218,7 @@ test('a clinic booking record costs budget once and arrives on the next live shi
   const clinic = assessment(filed, clinicId);
   const entries = clinic.evidence.filter(({ family }) => family === 'clinic-register');
   assert.equal(entries.length, 1);
-  assert.equal(entries[0].shift, 7);
+  assert.equal(entries[0].shift, 42);
   assert.equal(Math.abs(entries[0].score), 32);
   assert.equal(clinic.confidence, assessment(opening, clinicId).confidence + entries[0].score);
   assert.equal(clinic.register.status, 'filed');
@@ -231,12 +231,12 @@ test('a clinic booking record costs budget once and arrives on the next live shi
 });
 
 test('register requests respect the treasury, deadline, prior responses and legacy clinic saves', () => {
-  const clinicId = 'north-ward-6';
-  const opening = until(newGame(0), 6);
+  const clinicId = 'north-ward-41';
+  const opening = until(newGame(0), 41);
   const poor = { ...opening, budget: CLINIC_REGISTER_COST - 1 };
   assert.equal(requestClinicRegister(poor, clinicId), poor);
   assert.equal(requestClinicRegister({ ...opening, budget: CLINIC_REGISTER_COST }, clinicId).budget, 0);
-  const late = until(opening, 8);
+  const late = until(opening, assessment(opening, clinicId).deadline - 1);
   assert.equal(requestClinicRegister(late, clinicId), late);
   const legacy = structuredClone(opening);
   delete assessment(legacy, clinicId).register;
@@ -246,4 +246,53 @@ test('register requests respect the treasury, deadline, prior responses and lega
   assert.equal(requestClinicRegister(closed, clinicId), closed);
   assert.equal(closed.budget, opening.budget - CLINIC_REGISTER_COST);
   assert.ok(!advanceShift(closed).report.reports.some(({ title }) => title === 'Municipal booking register'));
+});
+
+test('each ferry circular queues one dated lead regardless of the ferry or patient outcome', () => {
+  let state = newGame(0);
+  const outcomes = new Set();
+  for (let i = 0; i < 400; i++) {
+    for (const ferry of state.assessments.filter(a => a.watch && a.opened === state.shift)) {
+      const leads = state.transportLeads.filter(l => l.notice.caseId === ferry.id);
+      assert.equal(leads.length, 1);
+      const [lead] = leads;
+      assert.equal(lead.notice.id, ferry.evidence[0].family);
+      assert.equal(lead.ready, ferry.deadline);
+      assert.equal(lead.missedRide || lead.replacementUsed, ferry.truth);
+      outcomes.add([ferry.truth, lead.missedRide].join('/'));
+    }
+    state = advanceShift(state);
+  }
+  assert.deepEqual(outcomes, new Set(['false/false', 'true/false', 'true/true']));
+});
+
+test('a waiting trip survives a busy district, pending response, cooldown and reload', () => {
+  let state = newGame(0);
+  const lead = state.transportLeads[0];
+  assert.equal(lead.replacementUsed, true);
+  // Model a save where North Ward already has a case when the notice arrives.
+  const existing = { ...state.assessments.find(a => a.districtId === 'halcyon'),
+    districtId: 'north-ward', id: 'north-ward-existing', deadline: 7 };
+  state.assessments.push(existing);
+  state = until(state, 4);
+  assert.equal(state.transportLeads[0].notice.id, lead.notice.id);
+  state = respond(state, existing.id, 'dismiss');
+  state = until(JSON.parse(JSON.stringify(state)), 9);
+  assert.equal(state.transportLeads[0].notice.id, lead.notice.id);
+  state = advanceShift(state);
+  const trip = state.assessments.find(a => a.transport);
+  assert.equal(trip.notice.id, lead.notice.id);
+  assert.equal(trip.deadline, state.shift + 4);
+  assert.equal(trip.confidence, trip.prior);
+  state.assignments['north-ward'] = 0;
+  const retained = retainClinicContact(state);
+  assert.equal(retained.budget, state.budget - CONTACT_COST);
+  assert.equal(retainClinicContact(retained), retained);
+  const poor = { ...state, budget: 0 };
+  assert.equal(retainClinicContact(poor), poor);
+  const filed = assessment(until(retained, 12), trip.id);
+  assert.equal(filed.evidence.filter(e => e.family === 'patient-dispatcher').length, 1);
+  assert.match(filed.evidence.find(e => e.family === 'patient-dispatcher').detail, /replacement ride/);
+  assert.equal(filed.evidence.find(e => e.source === 'Local press digest').family, lead.notice.id);
+  assert.equal(filed.confidence, filed.prior - 36);
 });

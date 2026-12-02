@@ -5,14 +5,14 @@ import { compareClinicStaffing, firstDesksDisagree, planClinicTransfer, replayCl
 
 function clinicOpening() {
   let state = newGame(0);
-  while (state.shift < 6) state = advanceShift(state);
+  while (state.shift < 41) state = advanceShift(state);
   state = assignTeams(assignTeams(state, 'easthaven', -1), 'crown-hill', 1);
   return state;
 }
 
 test('the transfer plans use a free team, and protecting staffing avoids emptying a case', () => {
   const opening = clinicOpening();
-  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-6');
+  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-41');
 
   const free = assignTeams(opening, 'halcyon', -1);
   for (const rule of ['Case first', 'Protect staffing']) {
@@ -22,7 +22,7 @@ test('the transfer plans use a free team, and protecting staffing avoids emptyin
   }
 
   const legacy = planClinicTransfer(opening, clinic, 'Case first');
-  assert.equal(legacy.donorCase.id, 'crown-hill-4');
+  assert.equal(legacy.donorCase.id, 'crown-hill-40');
   assert.equal(legacy.leavesCaseUnstaffed, true);
   const safe = compareClinicStaffing(opening, clinic, 'Protect staffing');
   assert.equal(safe.plan.donorId, 'halcyon');
@@ -31,14 +31,14 @@ test('the transfer plans use a free team, and protecting staffing avoids emptyin
 
   const shared = assignTeams(assignTeams(opening, 'halcyon', -1), 'crown-hill', 1);
   const staffed = planClinicTransfer(shared, clinic, 'Protect staffing');
-  assert.equal(staffed.donorCase.id, 'crown-hill-4');
+  assert.equal(staffed.donorCase.id, 'crown-hill-40');
   assert.equal(staffed.leavesCaseUnstaffed, false);
 });
 
 test('paired replays preserve the opening and resolve both original cases even if the donor is due later', () => {
   const opening = assignTeams(assignTeams(clinicOpening(), 'halcyon', -1), 'north-ward', 1);
-  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-6');
-  const donor = opening.assessments.find(({ id }) => id === 'crown-hill-4');
+  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-41');
+  const donor = opening.assessments.find(({ id }) => id === 'crown-hill-40');
   donor.deadline = clinic.deadline + 1;
   const original = structuredClone(opening);
 
@@ -58,26 +58,26 @@ test('paired replays preserve the opening and resolve both original cases even i
 
 test('the disagreement rule buys only on opposing first desk reports with time for a reply', () => {
   let state = newGame(0);
-  while (state.shift < 6) state = advanceShift(state);
-  const agreed = state.assessments.find(({ id }) => id === 'north-ward-6');
+  while (state.shift < 41) state = advanceShift(state);
+  const agreed = state.assessments.find(({ id }) => id === 'north-ward-41');
   assert.deepEqual(replayClinic(state, agreed, {}, 'Buy on disagreement'), replayClinic(state, agreed, {}, 'Wait'));
 
-  while (state.shift < 67) state = advanceShift(state);
-  const clinic = state.assessments.find(({ id }) => id === 'north-ward-67');
+  while (state.shift < 77) state = advanceShift(state);
+  const clinic = state.assessments.find(({ id }) => id === 'north-ward-77');
   const snapshot = structuredClone(state);
   const first = advanceShift(state).assessments.find(({ id }) => id === clinic.id);
-  assert.equal(firstDesksDisagree(first, 68), true);
-  assert.equal(firstDesksDisagree(first, 69), false);
+  assert.equal(firstDesksDisagree(first, 78), true);
+  assert.equal(firstDesksDisagree(first, 79), false);
   const oneDesk = { ...first, evidence: first.evidence.filter((e) => e.family !== 'field-1') };
-  assert.equal(firstDesksDisagree(oneDesk, 68), false);
+  assert.equal(firstDesksDisagree(oneDesk, 78), false);
   const selective = replayClinic(state, clinic, {}, 'Buy on disagreement');
-  assert.equal(selective.purchaseShift, 68);
+  assert.equal(selective.purchaseShift, 78);
   assert.equal(selective.clinicOutcome.caseId, clinic.id);
   assert.equal(selective.shift, clinic.deadline);
   assert.deepEqual(state, snapshot);
 
   const tooLate = structuredClone(state);
   const shortCase = tooLate.assessments.find(({ id }) => id === clinic.id);
-  shortCase.deadline = 69;
+  shortCase.deadline = 79;
   assert.equal(replayClinic(tooLate, shortCase, {}, 'Buy on disagreement').purchaseShift, null);
 });

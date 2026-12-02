@@ -66,6 +66,18 @@ const INCIDENTS = {
   },
 };
 
+export const CONTACT_COST = 45;
+const TRANSPORT = {
+  title: 'North Ward patient transport review',
+  confirmed: 'Patients missed their clinic ride after the ferry cancellation.',
+  cleared: 'Patients reached the clinic.',
+};
+
+export function retainClinicContact(state) {
+  if (state.clinicContact || state.budget < CONTACT_COST) return state;
+  return { ...state, clinicContact: true, budget: state.budget - CONTACT_COST };
+}
+
 const CHOICES = {
   narrow: { label: 'Coordinate quietly', cost: 32, detail: 'Reserve backup services with local desks. If the report holds, recover 42 budget and gain 3 trust. If it clears, the reservation still costs 32.' },
   broad: { label: 'Issue broad advisory', cost: 66, detail: 'Warn the district and mobilize backup services. A confirmed report returns 90 budget and gains 8 trust. A false alert costs 10 trust.' },
@@ -110,19 +122,26 @@ function evidence(state, assessment, family, source, detail, score) {
   if (assessment.evidence.length > EVIDENCE_LIMIT) assessment.evidence.shift();
 
   const independent = new Map(assessment.evidence.map((item) => [item.family, item.score]));
+  if (assessment.dispatcherReport) independent.set('patient-dispatcher', assessment.dispatcherReport.score);
   if (assessment.register?.status === 'filed') independent.set('clinic-register', assessment.register.score);
   const sum = [...independent.values()].reduce((total, weight) => total + weight, 0);
   assessment.confidence = clamp(assessment.prior + sum, 6, 96);
   packet(state, assessment.districtId, source, detail, entry.id);
 }
 
-function openAssessment(state, districtId, truth, deadline) {
-  const incident = INCIDENTS[districtId];
+function openAssessment(state, districtId, truth, deadline, lead) {
+  const incident = lead ? TRANSPORT : INCIDENTS[districtId];
   const assessment = {
     id: `${districtId}-${state.shift}`, districtId, title: incident.title, summary: incident.claim,
     opened: state.shift, deadline, confidence: 50, prior: 47, evidence: [], truth,
   };
   if (districtId === 'breakwater') {
+    const notice = { id: 'harbor-' + state.shift, shift: state.shift, caseId: assessment.id };
+    assessment.notice = notice;
+    assessment.summary += ` Harbor circular · Shift ${notice.shift}.`;
+    state.transportLeads ??= [];
+    const replacementRide = fieldNoise(notice.id, state.seed, 3) >= 0.5;
+    state.transportLeads.push({ notice, ready: deadline, missedRide: truth && !replacementRide, replacementUsed: truth && replacementRide });
     // The harbor watch rotates between the ferry and the cargo quay every two shifts.
     const atFerry = state.shift % 4 >= 2;
     assessment.watch = atFerry ? 'ferry' : 'quay';
@@ -131,10 +150,17 @@ function openAssessment(state, districtId, truth, deadline) {
       ? ` The harbor watch is at the terminal. Its independent check is due on Shift ${state.shift + 1}.`
       : ' The watch is covering the cargo quay. Only an assigned field team can check the ferry. A standby launch is cheaper to reserve on the opening shift.';
   }
-  if (districtId === 'north-ward') assessment.register = { status: 'available' };
+  if (lead) {
+    assessment.transport = true;
+    assessment.replacementUsed = lead.replacementUsed;
+    assessment.notice = lead.notice;
+    assessment.summary = `Did patients miss their ride on the trip named in the Shift ${lead.notice.shift} Breakwater circular? The harbor notice concerns the ferry. Patients could have taken a replacement ride. Review the trip before the clinic closes its file.`;
+  }
+  if (!lead && districtId === 'north-ward') assessment.register = { status: 'available' };
   state.assessments.push(assessment);
-  evidence(state, assessment, 'bulletin', 'Circulating notice', incident.claim, 13);
-  evidence(state, assessment, 'desk', 'District schedule', 'The current public schedule shows no confirmed change.', -7);
+  evidence(state, assessment, assessment.notice?.id ?? 'bulletin', assessment.notice ? 'Breakwater harbor circular' : 'Circulating notice',
+    lead ? `Forwarded from Breakwater, Shift ${lead.notice.shift}. The circular raises a possible ferry suspension. It contains no patient attendance record.` : incident.claim, lead ? 0 : 13);
+  evidence(state, assessment, 'desk', 'District schedule', lead ? 'The appointment list has no transport outcome.' : 'The current public schedule shows no confirmed change.', lead ? 0 : -7);
   log(state, 'assessment', assessment.title, `Reports differ. The assessment closes at Shift ${deadline}.`, districtId);
   return assessment;
 }
@@ -187,6 +213,12 @@ function takeFieldReports(state) {
     const teams = state.assignments[districtId];
     const incident = INCIDENTS[districtId];
 
+    if (assessment.transport && state.clinicContact && !assessment.dispatcherReport) {
+      const detail = truth ? 'The trip ledger lists patients who missed their ride.'
+          : assessment.replacementUsed ? 'The clinic signed in the patients from the replacement ride.' : 'The ledger shows the passengers arrived on the scheduled service.';
+      assessment.dispatcherReport = { detail, score: truth ? 36 : -36 };
+      evidence(state, assessment, 'patient-dispatcher', 'Clinic ride dispatcher', detail, assessment.dispatcherReport.score);
+    }
     if (assessment.register?.status === 'requested' && state.shift >= assessment.register.due) {
       const accurate = fieldNoise(assessment.id + '-register', assessment.opened, 0) >= 0.10;
       const supportsRelocation = accurate ? truth : !truth;
@@ -204,8 +236,8 @@ function takeFieldReports(state) {
     }
 
     if (state.shift - assessment.opened > 1) {
-      evidence(state, assessment, 'bulletin', 'Local press digest',
-        'The morning digest quotes the same notice already on file. It brings no independent confirmation.', 13);
+      evidence(state, assessment, assessment.notice?.id ?? 'bulletin', 'Local press digest',
+        'The morning digest quotes the same notice already on file. It brings no independent confirmation.', assessment.transport ? 0 : 13);
     }
 
     for (let index = 0; index < teams; index++) {
@@ -217,7 +249,9 @@ function takeFieldReports(state) {
       const correct = fieldNoise(assessment.id, state.shift, index) >= (prepared ? 0.06 : 0.12);
       const signal = correct ? truth : !truth;
       const source = `Field desk ${String.fromCharCode(65 + index)}`;
-      const detail = signal
+      const detail = assessment.transport
+        ? (signal ? 'A district interview reports missed clinic rides on that trip.' : 'A district interview reports the travelers reached the clinic.')
+        : signal
         ? `An independent district contact confirmed preparations for ${incident.subject}.`
         : `An independent district contact checked local arrangements and found no evidence of ${incident.subject}.`;
       const weight = Math.max(7, 25 - index * 4) + (prepared ? 8 : 0);
@@ -229,7 +263,7 @@ function takeFieldReports(state) {
 
 function resolution(state, assessment, choice) {
   const { districtId, truth } = assessment;
-  const incident = INCIDENTS[districtId];
+  const incident = assessment.transport ? TRANSPORT : INCIDENTS[districtId];
   let funding = 0;
   let trust = 0;
   let explanation;
@@ -253,6 +287,11 @@ function resolution(state, assessment, choice) {
     explanation = 'The district continued service without disruption.';
   }
 
+  if (assessment.transport) {
+    explanation = choice === 'broad' ? 'The bureau published its finding for the trip review.'
+      : choice === 'narrow' ? 'The bureau sent its finding to the clinic.'
+      : 'The clinic closed its review using the evidence on file.';
+  }
   const initialTrust = state.trust;
   state.budget = Math.max(0, state.budget + funding);
   state.trust = clamp(state.trust + trust, 0, 100);
@@ -261,7 +300,7 @@ function resolution(state, assessment, choice) {
   const influence = state.trust !== initialTrust ? ` Trust ${state.trust > initialTrust ? '+' : '−'}${Math.abs(state.trust - initialTrust)}.` : '';
   log(state, 'outcome', `${districtName(districtId)}: ${truth ? 'disruption confirmed' : 'report cleared'}`,
     `${truth ? incident.confirmed : incident.cleared} ${explanation}${funds}${influence}`, districtId,
-    { caseId: assessment.id, confirmed: truth, choice });
+    { caseId: assessment.id, confirmed: truth, choice, noticeId: assessment.notice?.id });
 }
 
 function closeAssessments(state) {
@@ -283,12 +322,19 @@ function closeAssessments(state) {
 }
 
 function findNewCase(state) {
-  if (state.shift % 2 !== 0 && state.assessments.length >= 2) return;
+
   if (state.assessments.length >= 4) return;
   const pendingDistricts = state.pending.map(({ assessment }) => assessment.districtId);
   const available = DISTRICT_IDS.filter((id) => (state.reopenAt[id] ?? 0) <= state.shift
     && !pendingDistricts.includes(id) && !state.assessments.some((item) => item.districtId === id));
   if (!available.length) return;
+  const lead = state.transportLeads?.[0];
+  if (lead && lead.ready <= state.shift && available.includes('north-ward')) {
+    state.transportLeads.shift();
+    openAssessment(state, 'north-ward', lead.missedRide, state.shift + 4, lead);
+    return;
+  }
+  if (state.shift % 2 !== 0 && state.assessments.length >= 2) return;
   const district = available[Math.floor(draw(state) * available.length)];
   const disrupted = draw(state) < 0.54;
   const deadline = state.shift + (draw(state) < 0.45 ? 3 : 4);
@@ -344,6 +390,12 @@ export function responseOptions(state, caseId) {
   const assessment = state.assessments.find(({ id }) => id === caseId);
   if (!assessment || assessment.deadline <= state.shift) return [];
   return Object.entries(CHOICES).map(([id, standard]) => {
+    if (assessment.transport) {
+      const labels = { broad: 'Publish a missed-ride finding', narrow: 'Send a confidential finding', dismiss: 'Close the trip review' };
+      const details = { broad: 'A confirmed finding returns 90 budget and gains 8 trust. A false finding costs 10 trust.',
+        narrow: 'A confirmed finding returns 42 budget and gains 3 trust.', dismiss: 'An overlooked missed ride costs 18 budget and 5 trust.' };
+      return { ...standard, id, label: labels[id], detail: details[id], disabled: standard.cost > state.budget };
+    }
     const earlyReservation = id === 'narrow' && assessment.watch === 'quay' && state.shift === assessment.opened;
     const option = earlyReservation ? { ...standard, cost: 16,
       detail: 'Reserve the launch for 16 this shift. A confirmed suspension returns 42 budget and gains 3 trust. A false report costs the reservation. From next shift the usual price is 32.' } : standard;
