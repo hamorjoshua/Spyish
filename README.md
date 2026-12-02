@@ -48,4 +48,84 @@ Run `npm run balance:sweep` for 16 different incident sequences from the regular
 | Cargo quay | 181 | 96 | 93 | 88 |
 | Ferry terminal | 163 | 19 | 37 | 126 |
 
-**Decision.** Keep the two rosters. A team added value much more often when the officer was away. The next incident experiment should give a second district a distinct verification decision and measure the share of cases where redeploying a team improves the outcome. Use the same seeds and compare budget and trust through each deadline.
+**Decision.** Keep the two rosters. A team added value much more often when the officer was away. The North Ward experiment below uses the same seeds to test a second way to verify a report.
+
+## North Ward clinic experiment
+
+When a new clinic relocation assessment opens, the municipal booking register offers a second way to check the claim. Pay 12 budget to see which venue the city has booked. No field team is required. The booking can be out of date. A single reply arrives the next live shift, so there must be time to act before the deadline. The fee is charged when you request the record. Responding before it arrives closes the case without a refund. A pending request survives saving and time away. Clinic cases already open in older saves finish under their original terms.
+
+Run `npm run balance:sweep` for the matched 16-seed comparison, or `npm run balance` for the default opening. The sweep replays 344 clinic openings with deadlines through shift 200 under each of two starting deployments. In one, North Ward keeps both starting teams. In the other, those teams cover Breakwater and Twinbridge. We replay each opening three ways. The first keeps current assignments, the second moves one team to the clinic (prefer a staffed open case), and the third buys the record. Each issues a broad advisory when visible confidence reaches 74% and funds permit. Other cases resolve unattended. Each fork ends at the clinic deadline, so the totals include effects on other districts through that shift. Replays are independent comparisons, and the deltas are sums across cases.
+
+| Teams already at clinic | Choice compared with waiting | Better / worse / tied | Total budget change | Total trust change |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Move one team | 190 / 41 / 113 | +5,068 | +1,936 |
+| 0 | Buy the record | 169 / 175 / 0 | +2,508 | +2,120 |
+| 2 | Move a third team | 21 / 19 / 304 | +14 | +17 |
+| 2 | Buy the record | 14 / 330 / 0 | −4,284 | −92 |
+
+**Decision.** Keep the register optional at 12 budget. Moving a team improved on waiting in 55% of unstaffed cases and 6% of staffed cases. With no clinic team, the register earned 184 more total trust than redeployment while spending 2,560 more budget. It beat redeployment outright in 51 of 344 cases. Buying it whenever two teams were already checking the clinic left the network worse off than waiting in 330 cases.
+
+### What if the other district needs its team?
+
+The donor comparison tables follow the clinic and the potential lending districts through the latest of their current case deadlines. All lending cases in this sweep closed by the clinic deadline. The original redeployment takes the first staffed open case when possible. A second policy searches first for a team in a district without an open case, then for a district that can spare a team and keep one on duty.
+
+We tested two buying rules against that second policy. The first buys whenever the original donor would lose its only team. The second checks every staffed district and buys only when every possible donor has an open case and one team. Both rules use the visible roster, case list and treasury at the time of the decision.
+
+| Clinic teams | Rule for buying the record | Purchases in 344 openings | Better / worse / tied versus looking for a spare team | Total budget change | Total trust change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0 | First donor would lose coverage | 307 | 34 / 273 / 37 | −2,328 | +155 |
+| 0 | Every donor would lose coverage | 0 | 0 / 0 / 344 | 0 | 0 |
+| 2 | First donor would lose coverage | 198 | 10 / 188 / 146 | −2,397 | −47 |
+| 2 | Every donor would lose coverage | 18 | 3 / 15 / 326 | −135 | +16 |
+
+**Decision.** Check the whole roster before spending 12 to preserve coverage. With an unstaffed clinic there was a spare elsewhere in all 307 cases where the first donor appeared indispensable. With two teams at the clinic, buying in the 18 genuinely constrained openings gained 16 aggregate trust for 135 less final budget. Keep the record discretionary. The register timing comparison below tests whether an early disagreement changes the value of the record.
+
+### When the bureau can issue an advisory for either district
+
+The two staffing tables in `npm run balance:sweep` compare a conditional purchase with always moving a team on the same 344 openings per deployment. Both plans use a free team first. **Case first** otherwise takes a team from the first staffed open case when possible, matching the previous benchmark's donor order. **Protect staffing** checks other staffed districts with no open case first, then open cases with at least two teams, then open cases with one. Ties use the saved district or assessment order. For each donor rule, the conditional plan buys the record only when the planned transfer would leave its donor case with no team and the request is available.
+
+Each pair starts from the same saved opening. Both replays may issue a broad advisory for the original clinic and original donor assessment at 74% visible confidence when affordable. They consider the earlier deadline first and continue through the later deadline. All other cases resolve unattended. The opening is matched even if later incident sequences diverge. Changes below are conditional purchase minus always moving a team. Better and worse use the network's budget and trust together. Mixed means one rose while the other fell.
+
+| Teams at clinic | Donor rule | Registers bought | Better / worse / tied / mixed | Total budget change | Total trust change |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | Case first | 307 | 45 / 260 / 37 / 2 | −2,115 | +292 |
+| 0 | Protect staffing | 0 | 0 / 0 / 344 / 0 | 0 | 0 |
+| 2 | Case first | 198 | 17 / 181 / 146 / 0 | −2,133 | +65 |
+| 2 | Protect staffing | 18 | 3 / 15 / 326 / 0 | −69 | +35 |
+
+The case outcomes track the original assessment IDs. A missed disruption is a confirmed disruption with neither an advisory nor local backup. A false alert is a broad advisory for a claim that later cleared. Negative changes mean fewer such outcomes.
+
+| Teams at clinic | Donor rule | Clinic missed disruptions | Donor missed disruptions | Clinic false alerts | Donor false alerts |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | Case first | +12 | −25 | −27 | +8 |
+| 0 | Protect staffing | 0 | 0 | 0 | 0 |
+| 2 | Case first | +8 | −17 | −4 | +4 |
+| 2 | Protect staffing | 0 | −3 | −1 | 0 |
+
+**Decision.** Recommend checking for a free team or safe donor before buying. Protecting staffing avoided all 307 apparent conflicts in the unstaffed-clinic openings and 180 of 198 when North Ward already had two teams. Buying in the 18 remaining openings reduced missed donor disruptions by three but worsened the combined budget and trust comparison in 15 openings. Keep the register optional at 12 budget.
+
+### Should the bureau buy after the first desks disagree?
+
+**Wait by default when two teams are already checking the clinic.** A disagreement can justify buying an independent source if avoiding a false public alert matters enough to spend 12 budget. The sweep found a cost even with that narrower rule.
+
+Run `npm run balance:sweep` for the two final tables or `npm run balance` for the opening seed. The timing experiment replays 344 matched, two-team clinic openings from 16 seeded 200-shift timelines. It holds the roster fixed. Each replay can issue a broad advisory at 74% visible confidence if affordable. Other cases resolve unattended. The three choices are to wait, buy at opening, or wait one shift and buy only when field desks A and B give opposite accounts. The last rule reads their first reports while the case is still open and checks the ordinary price and reply deadline. Only the field reports count toward disagreement. Incident truth is used to score the resolved case.
+
+| Purchase policy vs waiting | Records bought | Better / worse / tied on budget and trust | Net budget | Net trust | Missed clinic disruptions | False clinic alerts |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Buy at opening | 344 | 14 / 330 / 0 | −4,284 | −92 | +14 | −4 |
+| Buy after the first desks disagree | 86 | 11 / 75 / 258 | −642 | +71 | +1 | −4 |
+
+The deltas sum independent comparisons through the clinic deadline. A missed disruption is a confirmed disruption with no advisory or local backup. A false alert is a broad advisory for a claim that clears. On the 86 purchases after disagreement, 11 beat waiting on budget and trust together and 75 did worse. The other 258 openings tied. The price of the 86 requests totals 1,032 budget. The net column also includes the resulting responses, income and settlements.
+
+### What if no district can spare a team?
+
+The last table revisits the 18 two-team openings in which every transfer would uncover an active case. Both the clinic and the original donor case can receive an advisory at the same 74% threshold, and every option runs through both deadlines. Staff can stay where they are for free, stay in place and buy the record, or send a third team to the clinic.
+
+| Choice vs leaving the teams in place | Better / worse / tied | Net budget | Net trust | Missed clinic disruptions | Missed donor disruptions | False clinic alerts |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Move the third team | 0 / 3 / 15 | −81 | −24 | 0 | +3 | 0 |
+| Buy the record at opening | 1 / 17 / 0 | −150 | +11 | 0 | 0 | −1 |
+
+**Decision.** Leave both districts staffed. Buying can serve a specific trust or false-alert goal, but moving the third team produced three additional missed donor disruptions and improved neither resource in any of the 18 comparisons. The earlier donor tables also include a clinic-only advisory rule, which explains their different budget and trust totals.
+
+**Handoff.** The combined clinic review includes both staffing experiments and the timing rules. Reproduce it with `npm test`, `npm run balance`, `npm run balance:sweep`, and `npm run build`. For a deterministic timing check, leave the opening roster in place through shift 67 of a fresh game. The two North Ward field desks disagree on shift 68. A record requested then is due on shift 69, ahead of the shift 71 deadline.
