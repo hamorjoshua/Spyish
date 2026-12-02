@@ -107,7 +107,7 @@ export function interviewAccuracy(source, typical) {
 
 // Store lifetime counts and the latest 40 settled files per person. A revised
 // interview remains readable, but each verdict counts just the final position.
-export function settleInterviews(state, file, planted) {
+export function settleInterviews(state, file, planted, cause) {
   for (const [id, calls] of Object.entries(file.interviews ?? {})) {
     const p = state.directory.people[id];
     const type = file.review ?? file.type;
@@ -117,7 +117,7 @@ export function settleInterviews(state, file, planted) {
       right: counts.right + Number(supports === file.truth), seen: counts.seen + 1,
       plants: counts.plants + Number(planted), endorsed: counts.endorsed + Number(planted && supports),
     } };
-    const row = { title: file.title, opened: file.opened, closed: state.shift, calls, truth: file.truth, planted };
+    const row = { title: file.title, opened: file.opened, closed: state.shift, calls, truth: file.truth, planted, cause };
     state.directory.people[id] = { ...p, totals, cases: [row, ...p.cases.slice(0, 39)] };
   }
 }

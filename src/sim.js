@@ -77,9 +77,10 @@ function fieldNoise(id, shift, team) {
   return (Math.imul(hash ^ (hash >>> 16), 2246822519) >>> 0) / 4294967296;
 }
 
-function log(state, type, title, detail, districtId, caseId) {
+function log(state, type, title, detail, districtId, caseId, cause) {
   const entry = { type, title, detail, shift: state.shift, districtId };
   if (caseId) entry.caseId = caseId;
+  if (cause) entry.cause = cause;
   state.report.events.push(entry);
   state.history.unshift(entry);
   state.history.length = Math.min(state.history.length, HISTORY_LIMIT);
@@ -252,7 +253,7 @@ function takeFieldReports(state) {
   }
 }
 
-function resolution(state, assessment, choice) {
+function resolution(state, assessment, choice, filed) {
   const { districtId, truth } = assessment;
   const incident = definition(assessment);
   let funding = 0;
@@ -288,7 +289,6 @@ function resolution(state, assessment, choice) {
     funding *= 2;
     trust *= 2;
   }
-  settleInterviews(state, assessment, !!state.origins?.[noticeKey(assessment)]?.planted);
   const initialTrust = state.trust;
   state.budget = Math.max(0, state.budget + funding);
   state.trust = clamp(state.trust + trust, 0, 100);
@@ -298,8 +298,15 @@ function resolution(state, assessment, choice) {
   const finding = assessment.replacementUsed ? 'Patients reached the clinic on a replacement ride.'
     : truth ? incident.confirmed : incident.cleared;
   const origin = assessment.notice ? `${routeLabel(assessment.notice)}. ${FORECASTS[assessment.notice.type].title} / ${REVIEWS[assessment.notice.review].title}. ` : '';
+  const atDecision = filed == null ? assessment.deadline : filed;
+  const reports = [...new Map(assessment.evidence.filter(e => e.shift <= atDecision).map(e => [e.family, e])).values()]
+    .filter(e => e.ratio !== 1);
+  const decision = filed == null ? (choice === 'local' ? 'Local desks arranged backup at the deadline' : 'No response was filed before the deadline')
+    : `The bureau chose “${assessment.review ? { broad: 'Publish the finding', narrow: 'Send a confidential finding', dismiss: 'Close the review' }[choice] : CHOICES[choice].label}” on Shift ${filed}`;
+  const cause = `${decision}. ${reports.length ? 'Independent reports on file: ' + reports.map(e => e.source + (e.ratio > 1 ? ' supported' : ' disputed') + ' the event').join(', ') + '.' : 'There was no independent event report on file.'}`;
+  settleInterviews(state, assessment, !!state.origins?.[noticeKey(assessment)]?.planted, cause);
   log(state, 'outcome', `${assessment.title}: ${truth ? 'confirmed' : 'cleared'}`,
-    `${origin}${finding} ${explanation}${funds}${influence}`, districtId, assessment.id);
+    `${origin}${finding} ${explanation}${funds}${influence}`, districtId, assessment.id, cause);
 }
 
 function closeAssessments(state) {
@@ -313,9 +320,9 @@ function closeAssessments(state) {
     }
   }
   state.assessments = open;
-  state.pending = state.pending.filter(({ assessment, choice }) => {
+  state.pending = state.pending.filter(({ assessment, choice, shift }) => {
     if (state.shift < assessment.deadline) return true;
-    resolution(state, assessment, choice);
+    resolution(state, assessment, choice, shift);
     return false;
   });
 }
@@ -349,7 +356,7 @@ export function hireReliefClerk(previous, noticeId) {
 }
 
 function expireCopies(state) {
-  state.leads = state.leads.filter(({ notice, truth }) => {
+  state.leads = state.leads.filter(({ notice, truth, intakeReason }) => {
     if (notice.deadline > state.shift) return true;
     const review = REVIEWS[notice.review];
     recordCase(state, truth, 'dismiss');
@@ -361,7 +368,8 @@ function expireCopies(state) {
       state.trust -= trustLost;
       finding = `${review.confirmed} Recovery cost ${RECOVERY_COST * scale} budget. Trust −${trustLost}.`;
     }
-    log(state, 'outcome', review.title + ' expired', `${routeLabel(notice)}. ${FORECASTS[notice.type].title}: ${finding}`, review.district);
+    log(state, 'outcome', review.title + ' expired', `${routeLabel(notice)}. ${FORECASTS[notice.type].title}: ${finding}`, review.district, undefined,
+      notice.held ? 'The forgery challenge held this copy until the shared verdict.' : `No desk opened this copy by Shift ${notice.deadline - 2}, the last intake with time for an interview. ${intakeReason ?? ''}`.trim());
     return false;
   });
 }
@@ -379,6 +387,14 @@ function findNewCase(state) {
     openWaitingLead(state, state.leads.indexOf(lead));
     available.splice(available.indexOf(district), 1);
     opened = true;
+  }
+  for (const lead of state.leads) {
+    if (lead.notice.deadline !== state.shift + 2 || lead.notice.held) continue;
+    const district = REVIEWS[lead.notice.review].district;
+    const busy = state.assessments.find(f => f.districtId === district) ?? state.pending.find(p => p.assessment.districtId === district)?.assessment;
+    if (busy) lead.intakeReason = `The ${districtName(district)} desk was handling ${busy.title}.`;
+    else if (state.reopenAt[district] > state.shift) lead.intakeReason = `The desk was processing paperwork through Shift ${state.reopenAt[district] - 1}.`;
+    else if (state.assessments.length >= 4) lead.intakeReason = 'All four investigator slots were occupied.';
   }
   // Leave one investigation slot for incoming reviews.
   if (opened || !available.length || state.assessments.length >= 3) return;
@@ -447,7 +463,9 @@ function settleOrigins(state) {
         delete office.pressuredSource;
         office.disruptedAt = state.shift;
         state.standing.witnessReport = { shift: state.shift, district, disrupted: true };
-        log(state, 'oversight', 'Courier contact broken', `Exposure of the ${FORECASTS[origin.type].title} notice disrupted courier approaches in ${districtName(district)}.`, district, origin.caseId);
+        const reason = `Exposure of the ${FORECASTS[origin.type].title} notice disrupted courier approaches in ${districtName(district)}.`;
+        state.standing.witnessReport.reason = reason;
+        log(state, 'oversight', 'Courier contact broken', reason, district, origin.caseId);
       }
     }
     if (exposed) {
@@ -459,7 +477,7 @@ function settleOrigins(state) {
     }
     if (origin.planted || origin.challenged || origin.check) {
       let detail = origin.planted ? 'The Circular Office planted this false notice to draw teams off other work.' : 'The originating desk issued the notice in good faith.';
-      if (origin.check) detail += origin.check.missing ? ' The register check found no matching entry.' : ' The register check found a matching entry.';
+      if (origin.check) detail += ` ${origin.check.reader} checked the issuing register on Shift ${origin.check.shift} and found ${origin.check.missing ? 'no matching entry' : 'a matching entry'}.`;
       if (origin.challenged) {
         const before = state.trust;
         state.trust = clamp(state.trust + (origin.planted ? 6 : -8), 0, 100);
@@ -470,6 +488,7 @@ function settleOrigins(state) {
         const unchecked = records.filter(r => r.planted && !r.exposed).length;
         detail += ` Of the last ${records.length} settled notices, ${unchecked} were plants that escaped exposure. Unchallenged runs give the Office room to circulate more copies.`;
       } else if (exposed) detail += ' The exposure disrupted the Office’s capacity to issue fresh plants.';
+      records[0].reason = detail;
       const trail = origin.trail.map(step => `${districtName(step.district)} (${step.action}, shift ${step.shift})`).join(' → ');
       log(state, 'outcome', FORECASTS[origin.type].title + (origin.planted ? ' · planted notice' : ' · authentic notice'), detail + ' ' + trail, origin.from, origin.caseId);
     }
@@ -499,6 +518,7 @@ function approachSource(state, record) {
   state.office.pressuredSource = person.id;
   state.standing.witnessReport = { shift: state.shift, district: person.district, disrupted: false };
   const detail = `After ${record.helped} confirmed interventions and ${record.exposed} exposures in the latest review, witnesses in ${districtName(person.district)} report couriers asking regular interviewees to endorse circulars. Compare accounts there with the register and other witnesses.`;
+  state.standing.witnessReport.reason = detail;
   state.standing.findings[0].detail += ' ' + detail;
   log(state, 'oversight', 'Couriers approach district witnesses', detail, person.district);
 }
