@@ -67,7 +67,7 @@ Run `npm run balance:sweep` for the matched 16-seed comparison, or `npm run bala
 
 ### What if the other district needs its team?
 
-The last two balance tables follow the clinic and the potential lending districts through the latest of their current case deadlines. All lending cases in this sweep closed by the clinic deadline. The original redeployment takes the first staffed open case when possible. A second policy searches first for a team in a district without an open case, then for a district that can spare a team and keep one on duty.
+The donor comparison tables follow the clinic and the potential lending districts through the latest of their current case deadlines. All lending cases in this sweep closed by the clinic deadline. The original redeployment takes the first staffed open case when possible. A second policy searches first for a team in a district without an open case, then for a district that can spare a team and keep one on duty.
 
 We tested two buying rules against that second policy. The first buys whenever the original donor would lose its only team. The second checks every staffed district and buys only when every possible donor has an open case and one team. Both rules use the visible roster, case list and treasury at the time of the decision.
 
@@ -79,3 +79,29 @@ We tested two buying rules against that second policy. The first buys whenever t
 | 2 | Every donor would lose coverage | 18 | 3 / 15 / 326 | −135 | +16 |
 
 **Decision.** Check the whole roster before spending 12 to preserve coverage. With an unstaffed clinic there was a spare elsewhere in all 307 cases where the first donor appeared indispensable. With two teams at the clinic, buying in the 18 genuinely constrained openings gained 16 aggregate trust for 135 less final budget. Keep the record discretionary. The next balance question is whether it is worth buying after the first field reports disagree, while time remains to act.
+
+### When the bureau can issue an advisory for either district
+
+The two staffing tables in `npm run balance:sweep` compare a conditional purchase with always moving a team on the same 344 openings per deployment. Both plans use a free team first. **Case first** otherwise takes a team from the first staffed open case when possible, matching the previous benchmark's donor order. **Protect staffing** checks other staffed districts with no open case first, then open cases with at least two teams, then open cases with one. Ties use the saved district or assessment order. For each donor rule, the conditional plan buys the record only when the planned transfer would leave its donor case with no team and the request is available.
+
+Each pair starts from the same saved opening. Both replays may issue a broad advisory for the original clinic and original donor assessment at 74% visible confidence when affordable. They consider the earlier deadline first and continue through the later deadline. All other cases resolve unattended. The opening is matched even if later incident sequences diverge. Changes below are conditional purchase minus always moving a team. Better and worse use the network's budget and trust together. Mixed means one rose while the other fell.
+
+| Teams at clinic | Donor rule | Registers bought | Better / worse / tied / mixed | Total budget change | Total trust change |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | Case first | 307 | 45 / 260 / 37 / 2 | −2,115 | +292 |
+| 0 | Protect staffing | 0 | 0 / 0 / 344 / 0 | 0 | 0 |
+| 2 | Case first | 198 | 17 / 181 / 146 / 0 | −2,133 | +65 |
+| 2 | Protect staffing | 18 | 3 / 15 / 326 / 0 | −69 | +35 |
+
+The case outcomes track the original assessment IDs. A missed disruption is a confirmed disruption with neither an advisory nor local backup. A false alert is a broad advisory for a claim that later cleared. Negative changes mean fewer such outcomes.
+
+| Teams at clinic | Donor rule | Clinic missed disruptions | Donor missed disruptions | Clinic false alerts | Donor false alerts |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | Case first | +12 | −25 | −27 | +8 |
+| 0 | Protect staffing | 0 | 0 | 0 | 0 |
+| 2 | Case first | +8 | −17 | −4 | +4 |
+| 2 | Protect staffing | 0 | −3 | −1 | 0 |
+
+**Decision.** Recommend checking for a free team or safe donor before buying. Protecting staffing avoided all 307 apparent conflicts in the unstaffed-clinic openings and 180 of 198 when North Ward already had two teams. Buying in the 18 remaining openings reduced missed donor disruptions by three but worsened the combined budget and trust comparison in 15 openings. Keep the register optional at 12 budget.
+
+**Next experiment.** Replay the 18 unavoidable transfers with a third option. Leave the clinic's two teams and the donor team in place, and wait for their reports. Compare waiting with both moving and buying through the same case deadlines to see whether keeping staff on their existing work resolves the remaining trade-off.
