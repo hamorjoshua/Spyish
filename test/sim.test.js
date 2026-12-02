@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ARCHIVE_BRIEF_LIMIT, AWAY_WORK_MS, OFFLINE_LIMIT, DISTRICTS, newGame, advanceShift,
   assignTeams, availableTeams, responseOptions, respond, catchUp, recruitTeam, recruitmentCost,
+  CLINIC_REGISTER_COST, requestClinicRegister,
 } from '../src/sim.js';
 
 const firstCase = 'breakwater-1';
@@ -201,4 +202,48 @@ test('terminal watch files one independent report before the ferry deadline with
   assert.equal(following.evidence.filter(({ family }) => family === 'terminal-watch').length, 1);
   assert.equal(following.confidence, observed.confidence);
   assert.equal(responseOptions(state, ferry.id).find(({ id }) => id === 'narrow').cost, 32);
+});
+
+test('a clinic booking record costs budget once and arrives on the next live shift without a team', () => {
+  const clinicId = 'north-ward-6';
+  let opening = until(newGame(0), 6);
+  opening = moveTeam(moveTeam(opening, 'north-ward', 'breakwater'), 'north-ward', 'twinbridge');
+  const requested = requestClinicRegister(opening, clinicId);
+  assert.equal(requested.budget, opening.budget - CLINIC_REGISTER_COST);
+  assert.deepEqual(assessment(requested, clinicId).register, { status: 'requested', due: 7 });
+  assert.equal(requestClinicRegister(requested, clinicId), requested);
+  const restored = catchUp(JSON.parse(JSON.stringify(requested)), AWAY_WORK_MS).state;
+  assert.deepEqual(assessment(restored, clinicId).register, assessment(requested, clinicId).register);
+  const filed = advanceShift(restored);
+  const clinic = assessment(filed, clinicId);
+  const entries = clinic.evidence.filter(({ family }) => family === 'clinic-register');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].shift, 7);
+  assert.equal(Math.abs(entries[0].score), 32);
+  assert.equal(clinic.confidence, assessment(opening, clinicId).confidence + entries[0].score);
+  assert.equal(clinic.register.status, 'filed');
+  assert.equal(requestClinicRegister(filed, clinicId), filed);
+  assert.equal(assessment(advanceShift(filed), clinicId).evidence.filter(({ family }) => family === 'clinic-register').length, 1);
+  assert.equal(filed.seed, advanceShift(opening).seed);
+
+  const laterRequest = requestClinicRegister(advanceShift(opening), clinicId);
+  assert.equal(assessment(advanceShift(laterRequest), clinicId).register.score, entries[0].score);
+});
+
+test('register requests respect the treasury, deadline, prior responses and legacy clinic saves', () => {
+  const clinicId = 'north-ward-6';
+  const opening = until(newGame(0), 6);
+  const poor = { ...opening, budget: CLINIC_REGISTER_COST - 1 };
+  assert.equal(requestClinicRegister(poor, clinicId), poor);
+  assert.equal(requestClinicRegister({ ...opening, budget: CLINIC_REGISTER_COST }, clinicId).budget, 0);
+  const late = until(opening, 8);
+  assert.equal(requestClinicRegister(late, clinicId), late);
+  const legacy = structuredClone(opening);
+  delete assessment(legacy, clinicId).register;
+  assert.equal(requestClinicRegister(legacy, clinicId), legacy);
+  assert.equal(assessment(advanceShift(legacy), clinicId).register, undefined);
+  const closed = respond(requestClinicRegister(opening, clinicId), clinicId, 'dismiss');
+  assert.equal(requestClinicRegister(closed, clinicId), closed);
+  assert.equal(closed.budget, opening.budget - CLINIC_REGISTER_COST);
+  assert.ok(!advanceShift(closed).report.reports.some(({ title }) => title === 'Municipal booking register'));
 });
