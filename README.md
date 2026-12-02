@@ -65,4 +65,17 @@ Run `npm run balance:sweep` for the matched 16-seed comparison, or `npm run bala
 
 **Decision.** Keep the register optional at 12 budget. Moving a team improved on waiting in 55% of unstaffed cases and 6% of staffed cases. With no clinic team, the register earned 184 more total trust than redeployment while spending 2,560 more budget. It beat redeployment outright in 51 of 344 cases. Buying it whenever two teams were already checking the clinic left the network worse off than waiting in 330 cases.
 
-**Next experiment.** Test a rule the player could use at the moment of purchase. Buy the register only when moving a desk would leave another open case with no team. Compare that rule with always moving a team on the same openings, and track both districts through their deadlines.
+### What if the other district needs its team?
+
+The last two balance tables follow the clinic and the potential lending districts through the latest of their current case deadlines. All lending cases in this sweep closed by the clinic deadline. The original redeployment takes the first staffed open case when possible. A second policy searches first for a team in a district without an open case, then for a district that can spare a team and keep one on duty.
+
+We tested two buying rules against that second policy. The first buys whenever the original donor would lose its only team. The second checks every staffed district and buys only when every possible donor has an open case and one team. Both rules use the visible roster, case list and treasury at the time of the decision.
+
+| Clinic teams | Rule for buying the record | Purchases in 344 openings | Better / worse / tied versus looking for a spare team | Total budget change | Total trust change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0 | First donor would lose coverage | 307 | 34 / 273 / 37 | −2,328 | +155 |
+| 0 | Every donor would lose coverage | 0 | 0 / 0 / 344 | 0 | 0 |
+| 2 | First donor would lose coverage | 198 | 10 / 188 / 146 | −2,397 | −47 |
+| 2 | Every donor would lose coverage | 18 | 3 / 15 / 326 | −135 | +16 |
+
+**Decision.** Check the whole roster before spending 12 to preserve coverage. With an unstaffed clinic there was a spare elsewhere in all 307 cases where the first donor appeared indispensable. With two teams at the clinic, buying in the 18 genuinely constrained openings gained 16 aggregate trust for 135 less final budget. Keep the record discretionary. The next balance question is whether it is worth buying after the first field reports disagree, while time remains to act.

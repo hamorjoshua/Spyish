@@ -43,19 +43,29 @@ function simulate(strategy) {
   }
 }
 
-// Compare whole-network resources at the deadline, including the district that lost a team.
-function replayCase(state, assessment, policy) {
-  const { id, districtId, deadline } = assessment;
+function teamDonors(state, target) {
+  const staffed = Object.keys(state.assignments).filter((id) => id !== target && state.assignments[id] > 0);
+  const open = state.assessments.filter((a) => staffed.includes(a.districtId));
+  const regular = open[0]?.districtId ?? staffed[0];
+  const idle = staffed.find((district) => !open.some((a) => a.districtId === district));
+  const spare = idle ?? staffed.find((district) => state.assignments[district] > 1) ?? regular;
+  return { regular, spare };
+}
+
+// Compare resources through the last relevant deadline. A borrowed team returns at the clinic deadline.
+function replayCase(state, assessment, policy, donor, through = assessment.deadline) {
+  const { id, districtId } = assessment;
   if (policy === 'Move one team') {
-    const staffed = state.assessments.find((a) => a.districtId !== districtId && state.assignments[a.districtId]);
-    const donor = staffed?.districtId ?? Object.keys(state.assignments).find((d) => d !== districtId && state.assignments[d]);
     state = assignTeams(assignTeams(state, donor, -1), districtId, 1);
   } else if (policy === 'Reserve now') {
     state = respond(state, id, 'narrow');
   } else if (policy === 'Buy record') {
     state = requestClinicRegister(state, id);
   }
-  while (state.shift < deadline) {
+  while (state.shift < through) {
+    if (state.shift === assessment.deadline && policy === 'Move one team') {
+      state = assignTeams(assignTeams(state, districtId, -1), donor, 1);
+    }
     const current = state.assessments.find((item) => item.id === id);
     if (current?.confidence >= 74) state = respond(state, id, 'broad');
     state = advanceShift(state);
@@ -78,7 +88,30 @@ function recordResult(totals, coverage, comparison, result, baseline) {
   totals.set(key, row);
 }
 
-function compareOpenings(ferries, clinics, seed, moveClinicTeams) {
+function compareClinicDonors(state, incident, donors, coverage, results, counts) {
+  const donorCase = state.assessments.find((a) => a.districtId === donors.regular);
+  const spareCase = state.assessments.find((a) => a.districtId === donors.spare);
+  const through = Math.max(incident.deadline, donorCase?.deadline ?? 0, spareCase?.deadline ?? 0);
+  const needsCover = donorCase && state.assignments[donors.regular] === 1;
+  const noSpare = spareCase && state.assignments[donors.spare] === 1;
+  const moved = replayCase(state, incident, 'Move one team', donors.regular, through);
+  const bought = needsCover || noSpare ? replayCase(state, incident, 'Buy record', undefined, through) : undefined;
+  const selective = needsCover ? bought : moved;
+  const spare = donors.regular === donors.spare ? moved : replayCase(state, incident, 'Move one team', donors.spare, through);
+  recordResult(results, coverage, 'Selective buy vs regular move', selective, moved);
+  recordResult(results, coverage, 'Selective buy vs spare-first move', selective, spare);
+  recordResult(results, coverage, 'Buy only if no spare vs spare-first move', noSpare ? bought : spare, spare);
+  const row = counts.get(coverage) ?? { coverage, cases: 0, purchased: 0, spareAvailableOnPurchase: 0, donorDueAfterClinic: 0 };
+  row.cases++;
+  if (needsCover) {
+    row.purchased++;
+    if (!noSpare) row.spareAvailableOnPurchase++;
+  }
+  if (through > incident.deadline) row.donorDueAfterClinic++;
+  counts.set(coverage, row);
+}
+
+function compareOpenings({ ferries, clinics, donorResults, donorCounts }, seed, moveClinicTeams) {
   let state = newGame(0);
   if (seed !== undefined) state.seed = seed;
   if (moveClinicTeams) {
@@ -91,35 +124,40 @@ function compareOpenings(ferries, clinics, seed, moveClinicTeams) {
       if (incident.opened !== state.shift || incident.deadline > 200) continue;
       if (!moveClinicTeams && incident.watch && (seed === undefined || state.shift > 1)) {
         const wait = replayCase(state, incident, 'Wait');
+        const donor = teamDonors(state, incident.districtId).regular;
         for (const policy of ['Move one team', 'Reserve now']) {
           if (policy === 'Reserve now' && responseOptions(state, incident.id).find(({ id }) => id === 'narrow').disabled) continue;
-          recordResult(ferries, incident.watch, policy + ' vs wait', replayCase(state, incident, policy), wait);
+          recordResult(ferries, incident.watch, policy + ' vs wait', replayCase(state, incident, policy, donor), wait);
         }
       }
       if (incident.register && !registerRequestBlock(state, incident)) {
         const coverage = state.assignments['north-ward'] + ' posted';
+        const donors = teamDonors(state, incident.districtId);
         const wait = replayCase(state, incident, 'Wait');
-        const move = replayCase(state, incident, 'Move one team');
+        const move = replayCase(state, incident, 'Move one team', donors.regular);
         const buy = replayCase(state, incident, 'Buy record');
         recordResult(clinics, coverage, 'Move vs wait', move, wait);
         recordResult(clinics, coverage, 'Buy vs wait', buy, wait);
         recordResult(clinics, coverage, 'Buy vs move', buy, move);
+        compareClinicDonors(state, incident, donors, coverage, donorResults, donorCounts);
       }
     }
     state = advanceShift(state);
   }
 }
 
-const ferries = new Map();
-const clinics = new Map();
+const results = { ferries: new Map(), clinics: new Map(), donorResults: new Map(), donorCounts: new Map() };
 const sweep = process.argv.includes('--sweep');
 const seeds = sweep ? Array.from({ length: 16 }, (_, i) => Math.imul(i + 1, 2654435761) >>> 0) : [undefined];
 if (!sweep) console.table(['Ignore', 'Dismiss', 'Fixed desks', 'Move desks'].flatMap(simulate));
 for (const seed of seeds) {
-  compareOpenings(ferries, clinics, seed, false);
-  compareOpenings(ferries, clinics, seed, true);
+  compareOpenings(results, seed, false);
+  compareOpenings(results, seed, true);
 }
 console.log('Breakwater ferry');
-console.table([...ferries.values()]);
+console.table([...results.ferries.values()]);
 console.log('North Ward clinic');
-console.table([...clinics.values()]);
+console.table([...results.clinics.values()]);
+console.log('North Ward clinic and donor case deadlines');
+console.table([...results.donorCounts.values()]);
+console.table([...results.donorResults.values()]);
