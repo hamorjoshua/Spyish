@@ -1,4 +1,5 @@
 import { advanceShift, assignTeams, availableTeams, newGame, registerRequestBlock, requestClinicRegister, respond, responseOptions } from '../src/sim.js';
+import { compareClinicStaffing } from './clinic-staffing.js';
 
 function staffOpenCases(state) {
   for (const [district, teams] of Object.entries(state.assignments)) {
@@ -76,9 +77,26 @@ function recordResult(totals, coverage, comparison, result, baseline) {
   else if (budget <= 0 && trust <= 0) row.worse++;
   else row.mixed++;
   totals.set(key, row);
+  return row;
 }
 
-function compareOpenings(ferries, clinics, seed, moveClinicTeams) {
+const missed = (outcome) => Number(outcome?.confirmed === true && outcome.choice === 'dismiss');
+const falseAlert = (outcome) => Number(outcome?.confirmed === false && outcome.choice === 'broad');
+
+function recordStaffing(totals, state, clinic, coverage) {
+  const caseFirst = compareClinicStaffing(state, clinic, 'Case first');
+  const protectCases = compareClinicStaffing(state, clinic, 'Protect staffing');
+  for (const [rule, { baseline, bought, conditional }] of [['Case first', caseFirst], ['Protect staffing', protectCases]]) {
+    const row = recordResult(totals, coverage, rule, conditional, baseline);
+    row.registers = (row.registers ?? 0) + Number(bought);
+    row.clinicMissed = (row.clinicMissed ?? 0) + missed(conditional.clinicOutcome) - missed(baseline.clinicOutcome);
+    row.donorMissed = (row.donorMissed ?? 0) + missed(conditional.donorOutcome) - missed(baseline.donorOutcome);
+    row.clinicFalseAlerts = (row.clinicFalseAlerts ?? 0) + falseAlert(conditional.clinicOutcome) - falseAlert(baseline.clinicOutcome);
+    row.donorFalseAlerts = (row.donorFalseAlerts ?? 0) + falseAlert(conditional.donorOutcome) - falseAlert(baseline.donorOutcome);
+  }
+}
+
+function compareOpenings(ferries, clinics, staffing, seed, moveClinicTeams) {
   let state = newGame(0);
   if (seed !== undefined) state.seed = seed;
   if (moveClinicTeams) {
@@ -104,6 +122,7 @@ function compareOpenings(ferries, clinics, seed, moveClinicTeams) {
         recordResult(clinics, coverage, 'Move vs wait', move, wait);
         recordResult(clinics, coverage, 'Buy vs wait', buy, wait);
         recordResult(clinics, coverage, 'Buy vs move', buy, move);
+        recordStaffing(staffing, state, incident, coverage);
       }
     }
     state = advanceShift(state);
@@ -112,14 +131,20 @@ function compareOpenings(ferries, clinics, seed, moveClinicTeams) {
 
 const ferries = new Map();
 const clinics = new Map();
+const staffing = new Map();
 const sweep = process.argv.includes('--sweep');
 const seeds = sweep ? Array.from({ length: 16 }, (_, i) => Math.imul(i + 1, 2654435761) >>> 0) : [undefined];
 if (!sweep) console.table(['Ignore', 'Dismiss', 'Fixed desks', 'Move desks'].flatMap(simulate));
 for (const seed of seeds) {
-  compareOpenings(ferries, clinics, seed, false);
-  compareOpenings(ferries, clinics, seed, true);
+  compareOpenings(ferries, clinics, staffing, seed, false);
+  compareOpenings(ferries, clinics, staffing, seed, true);
 }
 console.log('Breakwater ferry');
 console.table([...ferries.values()]);
 console.log('North Ward clinic');
 console.table([...clinics.values()]);
+console.log('Conditional register purchase vs always moving a team');
+console.table([...staffing.values()].map(({ clinicMissed, donorMissed, clinicFalseAlerts, donorFalseAlerts, ...resources }) => resources));
+console.log('Change in outcomes for the original clinic and donor cases');
+console.table([...staffing.values()].map(({ coverage, comparison, clinicMissed, donorMissed, clinicFalseAlerts, donorFalseAlerts }) =>
+  ({ coverage, comparison, clinicMissed, donorMissed, clinicFalseAlerts, donorFalseAlerts })));

@@ -93,8 +93,8 @@ function fieldNoise(id, shift, team) {
   return (Math.imul(hash ^ (hash >>> 16), 2246822519) >>> 0) / 4294967296;
 }
 
-function log(state, type, title, detail, districtId) {
-  const entry = { type, title, detail, shift: state.shift, districtId };
+function log(state, type, title, detail, districtId, context) {
+  const entry = { type, title, detail, shift: state.shift, districtId, ...context };
   state.report.events.push(entry);
   state.history.unshift(entry);
   state.history.length = Math.min(state.history.length, HISTORY_LIMIT);
@@ -260,7 +260,8 @@ function resolution(state, assessment, choice) {
   const funds = funding > 0 ? ` +${funding} budget.` : funding < 0 ? ` Recovery cost ${Math.abs(funding)} budget.` : '';
   const influence = state.trust !== initialTrust ? ` Trust ${state.trust > initialTrust ? '+' : '−'}${Math.abs(state.trust - initialTrust)}.` : '';
   log(state, 'outcome', `${districtName(districtId)}: ${truth ? 'disruption confirmed' : 'report cleared'}`,
-    `${truth ? incident.confirmed : incident.cleared} ${explanation}${funds}${influence}`, districtId);
+    `${truth ? incident.confirmed : incident.cleared} ${explanation}${funds}${influence}`, districtId,
+    { caseId: assessment.id, confirmed: truth, choice });
 }
 
 function closeAssessments(state) {

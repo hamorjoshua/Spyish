@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { advanceShift, assignTeams, newGame } from '../src/sim.js';
+import { compareClinicStaffing, planClinicTransfer } from '../scripts/clinic-staffing.js';
+
+function clinicOpening() {
+  let state = newGame(0);
+  while (state.shift < 6) state = advanceShift(state);
+  state = assignTeams(assignTeams(state, 'easthaven', -1), 'crown-hill', 1);
+  return state;
+}
+
+test('the transfer plans use a free team, and protecting staffing avoids emptying a case', () => {
+  const opening = clinicOpening();
+  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-6');
+
+  const free = assignTeams(opening, 'halcyon', -1);
+  for (const rule of ['Case first', 'Protect staffing']) {
+    const plan = planClinicTransfer(free, clinic, rule);
+    assert.equal(plan.donorId, undefined);
+    assert.equal(plan.leavesCaseUnstaffed, false);
+  }
+
+  const legacy = planClinicTransfer(opening, clinic, 'Case first');
+  assert.equal(legacy.donorCase.id, 'crown-hill-4');
+  assert.equal(legacy.leavesCaseUnstaffed, true);
+  const safe = compareClinicStaffing(opening, clinic, 'Protect staffing');
+  assert.equal(safe.plan.donorId, 'halcyon');
+  assert.equal(safe.bought, false);
+  assert.deepEqual(safe.conditional, safe.baseline);
+
+  const shared = assignTeams(assignTeams(opening, 'halcyon', -1), 'crown-hill', 1);
+  const staffed = planClinicTransfer(shared, clinic, 'Protect staffing');
+  assert.equal(staffed.donorCase.id, 'crown-hill-4');
+  assert.equal(staffed.leavesCaseUnstaffed, false);
+});
+
+test('paired replays preserve the opening and resolve both original cases even if the donor is due later', () => {
+  const opening = assignTeams(assignTeams(clinicOpening(), 'halcyon', -1), 'north-ward', 1);
+  const clinic = opening.assessments.find(({ id }) => id === 'north-ward-6');
+  const donor = opening.assessments.find(({ id }) => id === 'crown-hill-4');
+  donor.deadline = clinic.deadline + 1;
+  const original = structuredClone(opening);
+
+  const result = compareClinicStaffing(opening, clinic, 'Protect staffing');
+  assert.equal(result.bought, true);
+  for (const replay of [result.baseline, result.conditional]) {
+    assert.equal(replay.shift, donor.deadline);
+    assert.equal(replay.clinicOutcome.caseId, clinic.id);
+    assert.equal(replay.clinicOutcome.shift, clinic.deadline);
+    assert.equal(replay.donorOutcome.caseId, donor.id);
+    assert.equal(replay.donorOutcome.shift, donor.deadline);
+  }
+  assert.deepEqual(opening, original);
+
+  assert.equal(compareClinicStaffing({ ...opening, budget: 0 }, clinic, 'Protect staffing').bought, false);
+});
